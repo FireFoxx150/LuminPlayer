@@ -8,6 +8,14 @@ import {
 } from './types/media';
 import { SAMPLE_MEDIA_LIBRARY } from './data/sampleMedia';
 import { getNextIndex } from './services/playlistNavigation';
+import {
+  KeyBindings,
+  defaultKeyBindings,
+  loadKeyBindings,
+  saveKeyBindings,
+  setBinding,
+  ActionId,
+} from './services/keybindings';
 import { MediaPlayer } from './components/MediaPlayer';
 import { EqualizerModal } from './components/EqualizerModal';
 import { SubtitleManagerModal } from './components/SubtitleManagerModal';
@@ -85,6 +93,11 @@ export default function App() {
   const [subtitleSettings, setSubtitleSettings] = useState<SubtitleSettings>(DEFAULT_SUBTITLE_SETTINGS);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(DEFAULT_AUDIO_SETTINGS);
   const [videoEffects, setVideoEffects] = useState<VideoEffects>(DEFAULT_VIDEO_EFFECTS);
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() => loadKeyBindings());
+
+  useEffect(() => {
+    saveKeyBindings(keyBindings);
+  }, [keyBindings]);
 
   // Modals Visibility
   const [isEqualizerOpen, setIsEqualizerOpen] = useState(false);
@@ -371,6 +384,8 @@ export default function App() {
           onUpdateSubtitleSettings={(s) => setSubtitleSettings((prev) => ({ ...prev, ...s }))}
           onCurrentTimeChange={setPlayerTime}
           seekToRef={seekToRef}
+          keyBindings={keyBindings}
+          onResetVideoEffects={() => setVideoEffects(DEFAULT_VIDEO_EFFECTS)}
         />
       </main>
 
@@ -446,6 +461,14 @@ export default function App() {
       <ShortcutsModal
         isOpen={isShortcutsOpen}
         onClose={() => setIsShortcutsOpen(false)}
+        keyBindings={keyBindings}
+        onChangeBinding={(id: ActionId, combo: string) =>
+          setKeyBindings((prev) => setBinding(prev, id, combo))
+        }
+        onClearBinding={(id: ActionId) =>
+          setKeyBindings((prev) => ({ ...prev, [id]: [] }))
+        }
+        onResetBindings={() => setKeyBindings(defaultKeyBindings())}
       />
     </div>
   );

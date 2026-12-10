@@ -61,3 +61,7 @@ public/icons/          PWA icons (192 and 512 px)
 ## Status
 
 Early-stage project. Unit tests cover the subtitle parser and next-track logic. The player UI has been smoke-tested in a browser, but there are no end-to-end tests yet.
+
+## Licence
+
+GPL-3.0 (see `LICENSE`).

@@ -10,6 +10,12 @@ import {
 import { audioEngine } from '../services/audioEngine';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
+import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
+import {
+  loadResumeMap,
+  resumeTarget,
+  saveResumePosition,
+} from '../services/resumePositions';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { AudioVisualizer } from './AudioVisualizer';
 import {
@@ -36,6 +42,13 @@ import {
   Tv,
 } from 'lucide-react';
 
+interface StatsSnapshot {
+  dropped: number;
+  total: number;
+  bufferAhead: number;
+  resolution: string;
+}
+
 interface MediaPlayerProps {
   currentTrack: MediaItem | null;
   playlist: MediaItem[];
@@ -53,6 +66,8 @@ interface MediaPlayerProps {
   onUpdateSubtitleSettings: (settings: Partial<SubtitleSettings>) => void;
   onCurrentTimeChange?: (time: number) => void;
   seekToRef?: React.MutableRefObject<((time: number) => void) | null>;
+  keyBindings: KeyBindings;
+  onResetVideoEffects: () => void;
 }
 
 export const MediaPlayer: React.FC<MediaPlayerProps> = ({
@@ -72,6 +87,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   onUpdateSubtitleSettings,
   onCurrentTimeChange,
   seekToRef,
+  keyBindings,
+  onResetVideoEffects,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +108,11 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [loopPointA, setLoopPointA] = useState<number | null>(null);
   const [loopPointB, setLoopPointB] = useState<number | null>(null);
+
+  // Playback statistics overlay (toggled by the stats shortcut)
+  const [showStats, setShowStats] = useState(false);
+  const [statsSnapshot, setStatsSnapshot] = useState<StatsSnapshot | null>(null);
+  const lastResumeSaveRef = useRef(0);
 
   // OSD (On-Screen Display) Banner State
   const [osdMessage, setOsdMessage] = useState<string | null>(null);
@@ -460,6 +482,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       onCurrentTimeChange?.(video.currentTime);
       mediaSessionManager.updatePositionState(video.duration, video.playbackRate, video.currentTime);
 
+      // Remember the position every few seconds, but not while a seek is landing.
+      const now = Date.now();
+      if (!video.seeking && now - lastResumeSaveRef.current > 2000) {
+        lastResumeSaveRef.current = now;
+        saveResumePosition(video.currentSrc, video.currentTime, video.duration);
+      }
+
       // Check A-B loop
       if (loopPointA !== null && loopPointB !== null) {
         if (video.currentTime >= loopPointB || video.currentTime < loopPointA) {
@@ -471,6 +500,18 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     const handleLoadedMetadata = () => {
       setDuration(video.duration || 0);
       setPlaybackRate(video.playbackRate || 1.0);
+
+      const target = resumeTarget(loadResumeMap()[video.currentSrc], video.duration);
+      if (target !== null) {
+        video.currentTime = target;
+        showOsd(`Resumed at ${formatTimestamp(target)}`, 'play');
+      }
+    };
+
+    const handlePause = () => {
+      if (!video.seeking) {
+        saveResumePosition(video.currentSrc, video.currentTime, video.duration);
+      }
     };
 
     const handleProgress = () => {
@@ -482,6 +523,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
 
     const handleEnded = () => {
       setIsPlaying(false);
+      // Finished files are forgotten, so they start over next time.
+      saveResumePosition(video.currentSrc, video.duration, video.duration);
       onNextTrack();
     };
 
@@ -493,6 +536,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
     video.addEventListener('progress', handleProgress);
     video.addEventListener('ended', handleEnded);
+    video.addEventListener('pause', handlePause);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
 
     return () => {
@@ -500,6 +544,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       video.removeEventListener('loadedmetadata', handleLoadedMetadata);
       video.removeEventListener('progress', handleProgress);
       video.removeEventListener('ended', handleEnded);
+      video.removeEventListener('pause', handlePause);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, [loopPointA, loopPointB, onNextTrack]);
@@ -512,99 +557,83 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         return;
       }
 
-      switch (e.key) {
-        case ' ':
-        case 'k':
-        case 'K':
-          e.preventDefault();
+      const action = findAction(keyBindings, normalizeKey(e));
+      if (!action) return;
+      e.preventDefault();
+
+      switch (action) {
+        case 'play':
           togglePlay();
           break;
-        case 'ArrowLeft':
-          e.preventDefault();
-          seekRelative(e.shiftKey ? -1 : -5);
+        case 'seekBack':
+          seekRelative(-5);
           break;
-        case 'ArrowRight':
-          e.preventDefault();
-          seekRelative(e.shiftKey ? 1 : 5);
+        case 'seekBackFine':
+          seekRelative(-1);
           break;
-        case 'j':
-        case 'J':
-          e.preventDefault();
+        case 'seekForward':
+          seekRelative(5);
+          break;
+        case 'seekForwardFine':
+          seekRelative(1);
+          break;
+        case 'jumpBack':
           seekRelative(-10);
           break;
-        case 'l':
-        case 'L':
-          e.preventDefault();
+        case 'jumpForward':
           seekRelative(10);
           break;
-        case 'ArrowUp':
-          e.preventDefault();
+        case 'volumeUp':
           handleVolumeChange(volume + 0.05);
           break;
-        case 'ArrowDown':
-          e.preventDefault();
+        case 'volumeDown':
           handleVolumeChange(volume - 0.05);
           break;
-        case 'm':
-        case 'M':
-          e.preventDefault();
+        case 'mute':
           toggleMute();
           break;
-        case 'f':
-        case 'F':
-          e.preventDefault();
+        case 'fullscreen':
           toggleFullscreen();
           break;
-        case 'c':
-        case 'C':
-          e.preventDefault();
+        case 'subtitles':
           onUpdateSubtitleSettings({ enabled: !subtitleSettings.enabled });
           showOsd(subtitleSettings.enabled ? 'Subtitles: Off' : 'Subtitles: On', 'subtitles');
           break;
-        case 'e':
-        case 'E':
-          e.preventDefault();
+        case 'equalizer':
           onOpenEqualizer();
           break;
-        case 'p':
-        case 'P':
-          e.preventDefault();
+        case 'pip':
           togglePiP();
           break;
-        case 's':
-        case 'S':
-          e.preventDefault();
+        case 'screenshot':
           takeScreenshot();
           break;
-        case '[':
-          e.preventDefault();
+        case 'slower':
           changePlaybackRate(-0.1);
           break;
-        case ']':
-          e.preventDefault();
+        case 'faster':
           changePlaybackRate(0.1);
           break;
-        case '0':
-          e.preventDefault();
+        case 'resetSpeed':
           setExactPlaybackRate(1.0);
           break;
-        case 'n':
-        case 'N':
-          e.preventDefault();
+        case 'next':
           onNextTrack();
           break;
-        case 'b':
-        case 'B':
-          e.preventDefault();
+        case 'prev':
           onPrevTrack();
           break;
-        case 'a':
-        case 'A':
-          e.preventDefault();
+        case 'loop':
           handleToggleLoopPoint();
           break;
-        case '?':
-          e.preventDefault();
+        case 'resetVideo':
+          onResetVideoEffects();
+          showOsd('Video effects reset', 'info');
+          break;
+        case 'stats':
+          setShowStats((visible) => !visible);
+          break;
+        case 'shortcuts':
           onOpenShortcuts();
           break;
         default:
@@ -615,6 +644,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    keyBindings,
     togglePlay,
     seekRelative,
     volume,
@@ -631,9 +661,29 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     onNextTrack,
     onPrevTrack,
     handleToggleLoopPoint,
+    onResetVideoEffects,
     onOpenShortcuts,
     showOsd,
   ]);
+
+  // Refresh the statistics overlay twice a second while it is visible
+  useEffect(() => {
+    if (!showStats) return;
+    const update = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      const quality = video.getVideoPlaybackQuality();
+      setStatsSnapshot({
+        dropped: quality.droppedVideoFrames,
+        total: quality.totalVideoFrames,
+        bufferAhead: Math.max(0, buffered - video.currentTime),
+        resolution: video.videoWidth ? `${video.videoWidth} x ${video.videoHeight}` : 'audio only',
+      });
+    };
+    update();
+    const id = window.setInterval(update, 500);
+    return () => window.clearInterval(id);
+  }, [showStats, buffered]);
 
   // Compute active subtitle cues
   const activeTrack =
@@ -833,6 +883,19 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         )}
 
         {/* OSD (On Screen Display) Flash Banner */}
+        {showStats && (
+          <div className="absolute top-3 left-3 z-20 pointer-events-none bg-black/75 rounded-lg px-3 py-2 font-mono text-[11px] leading-relaxed text-slate-200 space-y-0.5">
+            <div className="text-orange-400 font-semibold mb-1">Playback statistics</div>
+            <div>Source: {currentTrack?.format || '-'} ({currentTrack?.type || '-'})</div>
+            <div>Resolution: {statsSnapshot?.resolution ?? '-'}</div>
+            <div>File size: {currentTrack?.fileSize || 'unknown'}</div>
+            <div>Dropped frames: {statsSnapshot ? `${statsSnapshot.dropped} of ${statsSnapshot.total}` : '-'}</div>
+            <div>Buffered ahead: {statsSnapshot ? `${statsSnapshot.bufferAhead.toFixed(1)} s` : '-'}</div>
+            <div>Speed: {playbackRate.toFixed(2)}x · Volume: {Math.round(volume * 100)}%</div>
+            <div>Equaliser: {audioSettings.isEqEnabled ? 'on' : 'off'} · Preamp: {audioSettings.preamp.toFixed(2)}</div>
+          </div>
+        )}
+
         {osdMessage && (
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-40 animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-3 bg-black/85 border border-slate-700/80 backdrop-blur-md rounded-2xl shadow-2xl flex items-center gap-3 text-white">
