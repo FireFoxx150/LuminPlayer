@@ -11,6 +11,7 @@ import { audioEngine } from '../services/audioEngine';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
 import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
+import { loadBookmarks, saveBookmarks, toggleBookmark } from '../services/bookmarks';
 import {
   loadResumeMap,
   resumeTarget,
@@ -108,6 +109,10 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [loopPointA, setLoopPointA] = useState<number | null>(null);
   const [loopPointB, setLoopPointB] = useState<number | null>(null);
+  const [bookmarks, setBookmarks] = useState<number[]>([]);
+  // A second, muted element decodes frames for the hover preview on the scrub bar.
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Playback statistics overlay (toggled by the stats shortcut)
   const [showStats, setShowStats] = useState(false);
@@ -323,7 +328,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         if (!blob) return;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const filename = `${(currentTrack?.title || 'video').replace(/[^a-z0-9_-]/gi, '_')}_${formatTimestamp(currentTime).replace(/:/g, '-')}.png`;
+        // Include hundredths so a series of frames taken in one second get distinct names.
+        const filename = `${(currentTrack?.title || 'video').replace(/[^a-z0-9_-]/gi, '_')}_${formatTimestamp(video.currentTime).replace(/:/g, '-')}_${video.currentTime.toFixed(2).replace('.', '-')}.png`;
         a.href = url;
         a.download = filename;
         a.click();
@@ -333,7 +339,71 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     } catch (e) {
       console.warn('Screenshot error:', e);
     }
-  }, [currentTrack, currentTime, showOsd]);
+  }, [currentTrack, showOsd]);
+
+  // Five frames, one second apart, for a quick look at a moment's motion.
+  const takeSnapshotSeries = useCallback(() => {
+    takeScreenshot();
+    let taken = 1;
+    const id = window.setInterval(() => {
+      takeScreenshot();
+      taken++;
+      if (taken >= 5) window.clearInterval(id);
+    }, 1000);
+  }, [takeScreenshot]);
+
+  // Bookmarks belong to a file. Local files are only kept for this session.
+  const bookmarkKey = currentTrack?.src ?? null;
+  const isLocalBookmarkKey = !!bookmarkKey && bookmarkKey.startsWith('blob:');
+  useEffect(() => {
+    setBookmarks(bookmarkKey && !isLocalBookmarkKey ? loadBookmarks()[bookmarkKey] ?? [] : []);
+  }, [bookmarkKey, isLocalBookmarkKey]);
+
+  const handleToggleBookmark = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || !bookmarkKey) return;
+    const next = toggleBookmark(bookmarks, video.currentTime);
+    setBookmarks(next);
+    if (!isLocalBookmarkKey) {
+      const map = loadBookmarks();
+      if (next.length > 0) map[bookmarkKey] = next;
+      else delete map[bookmarkKey];
+      saveBookmarks(map);
+    }
+    const added = next.length > bookmarks.length;
+    showOsd(added ? `Bookmark added at ${formatTimestamp(video.currentTime)}` : 'Bookmark removed');
+  }, [bookmarkKey, bookmarks, isLocalBookmarkKey, showOsd]);
+
+  // Scrub preview: only for files with video. Streams are skipped to avoid a second live connection.
+  const canPreviewFrames = !!currentTrack && currentTrack.type === 'video' && !currentTrack.src.includes('.m3u8');
+  useEffect(() => {
+    const pv = previewVideoRef.current;
+    if (!pv) return;
+    if (canPreviewFrames && currentTrack) {
+      pv.src = currentTrack.src;
+    } else {
+      pv.removeAttribute('src');
+    }
+  }, [currentTrack, canPreviewFrames]);
+
+  useEffect(() => {
+    const pv = previewVideoRef.current;
+    if (!pv) return;
+    const drawFrame = () => {
+      const canvas = previewCanvasRef.current;
+      if (!canvas || !pv.videoWidth) return;
+      canvas.height = Math.round((canvas.width * pv.videoHeight) / pv.videoWidth);
+      canvas.getContext('2d')?.drawImage(pv, 0, 0, canvas.width, canvas.height);
+    };
+    pv.addEventListener('seeked', drawFrame);
+    return () => pv.removeEventListener('seeked', drawFrame);
+  }, []);
+
+  useEffect(() => {
+    const pv = previewVideoRef.current;
+    if (scrubHoverTime === null || !pv || !pv.src) return;
+    pv.currentTime = scrubHoverTime;
+  }, [scrubHoverTime]);
 
   // A-B Loop Point Handling
   const handleToggleLoopPoint = useCallback(() => {
@@ -623,6 +693,12 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         case 'screenshot':
           takeScreenshot();
           break;
+        case 'snapshotSeries':
+          takeSnapshotSeries();
+          break;
+        case 'bookmark':
+          handleToggleBookmark();
+          break;
         case 'slower':
           changePlaybackRate(-0.1);
           break;
@@ -671,6 +747,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     onOpenEqualizer,
     togglePiP,
     takeScreenshot,
+    takeSnapshotSeries,
+    handleToggleBookmark,
     changePlaybackRate,
     setExactPlaybackRate,
     onNextTrack,
@@ -960,6 +1038,9 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
           onMouseLeave={() => setScrubHoverTime(null)}
           onClick={handleScrubClick}
         >
+          {/* Hidden decoder for the hover preview (muted, never shown) */}
+          <video ref={previewVideoRef} muted preload="metadata" className="hidden" />
+
           {/* Background Rail */}
           <div className="relative w-full h-1.5 group-hover:h-2.5 bg-slate-800/80 rounded-full overflow-hidden transition-all duration-150">
             {/* Buffered Progress */}
@@ -993,6 +1074,33 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
               className="absolute top-0 bottom-0 w-1 bg-emerald-400 pointer-events-none"
               style={{ left: `${(loopPointB / duration) * 100}%` }}
               title={`Loop Point B: ${formatTimestamp(loopPointB)}`}
+            />
+          )}
+
+          {/* Bookmark markers: click to jump */}
+          {duration > 0 &&
+            bookmarks.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  seekTo(t);
+                }}
+                className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-amber-300 border border-black/60 hover:scale-150 transition-transform z-10"
+                style={{ left: `calc(${(t / duration) * 100}% - 4px)` }}
+                title={`Bookmark at ${formatTimestamp(t)} (click to jump)`}
+              />
+            ))}
+
+          {/* Frame preview above the hover time */}
+          {scrubHoverTime !== null && canPreviewFrames && (
+            <canvas
+              ref={previewCanvasRef}
+              width={160}
+              height={90}
+              className="absolute bottom-8 -translate-x-1/2 rounded border border-slate-700 bg-black pointer-events-none shadow-lg"
+              style={{ left: `${scrubHoverPercent}%` }}
             />
           )}
 

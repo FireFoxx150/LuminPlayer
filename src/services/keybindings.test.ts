@@ -49,7 +49,7 @@ describe('findAction with the defaults', () => {
   });
 
   test('returns undefined for an unbound key', () => {
-    expect(findAction(bindings, 'x')).toBeUndefined();
+    expect(findAction(bindings, 'q')).toBeUndefined();
   });
 
   test('every default key belongs to exactly one action', () => {
