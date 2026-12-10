@@ -1,0 +1,1127 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import Hls from 'hls.js';
+import {
+  MediaItem,
+  SubtitleSettings,
+  AudioSettings,
+  VideoEffects,
+  PlaybackState,
+} from '../types/media';
+import { audioEngine } from '../services/audioEngine';
+import { mediaSessionManager } from '../services/mediaSession';
+import { formatTimestamp } from '../services/subtitleParser';
+import { SubtitleOverlay } from './SubtitleOverlay';
+import { AudioVisualizer } from './AudioVisualizer';
+import {
+  Play,
+  Pause,
+  Square,
+  SkipBack,
+  SkipForward,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  Volume1,
+  Maximize,
+  Minimize,
+  Sliders,
+  Subtitles,
+  Film,
+  Camera,
+  PictureInPicture,
+  Repeat,
+  Radio,
+  Music,
+  Tv,
+} from 'lucide-react';
+
+interface MediaPlayerProps {
+  currentTrack: MediaItem | null;
+  playlist: MediaItem[];
+  onNextTrack: () => void;
+  onPrevTrack: () => void;
+  onOpenPlaylist: () => void;
+  onOpenEqualizer: () => void;
+  onOpenSubtitles: () => void;
+  onOpenVideoEffects: () => void;
+  onOpenMediaInfo: () => void;
+  onOpenShortcuts: () => void;
+  subtitleSettings: SubtitleSettings;
+  audioSettings: AudioSettings;
+  videoEffects: VideoEffects;
+  onUpdateSubtitleSettings: (settings: Partial<SubtitleSettings>) => void;
+  onCurrentTimeChange?: (time: number) => void;
+  seekToRef?: React.MutableRefObject<((time: number) => void) | null>;
+}
+
+export const MediaPlayer: React.FC<MediaPlayerProps> = ({
+  currentTrack,
+  playlist,
+  onNextTrack,
+  onPrevTrack,
+  onOpenPlaylist,
+  onOpenEqualizer,
+  onOpenSubtitles,
+  onOpenVideoEffects,
+  onOpenMediaInfo,
+  onOpenShortcuts,
+  subtitleSettings,
+  audioSettings,
+  videoEffects,
+  onUpdateSubtitleSettings,
+  onCurrentTimeChange,
+  seekToRef,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const controlsTimeoutRef = useRef<number | null>(null);
+
+  // Playback state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [volume, setVolume] = useState(1.0); // 0.0 to 1.0 (with preamp giving up to 200%)
+  const [isMuted, setIsMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1.0);
+  const [showControls, setShowControls] = useState(true);
+  const [showRemainingTime, setShowRemainingTime] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [loopPointA, setLoopPointA] = useState<number | null>(null);
+  const [loopPointB, setLoopPointB] = useState<number | null>(null);
+
+  // OSD (On-Screen Display) Banner State
+  const [osdMessage, setOsdMessage] = useState<string | null>(null);
+  const [osdIcon, setOsdIcon] = useState<string>('info');
+  const osdTimeoutRef = useRef<number | null>(null);
+
+  // Scrub bar hover state
+  const [scrubHoverTime, setScrubHoverTime] = useState<number | null>(null);
+  const [scrubHoverPercent, setScrubHoverPercent] = useState<number>(0);
+
+  // Trigger OSD notification
+  const showOsd = useCallback((message: string, icon: string = 'info') => {
+    setOsdMessage(message);
+    setOsdIcon(icon);
+    if (osdTimeoutRef.current) {
+      window.clearTimeout(osdTimeoutRef.current);
+    }
+    osdTimeoutRef.current = window.setTimeout(() => {
+      setOsdMessage(null);
+    }, 1600);
+  }, []);
+
+  // Controls auto-hide on inactivity
+  const resetControlsTimeout = useCallback(() => {
+    setShowControls(true);
+    if (controlsTimeoutRef.current) {
+      window.clearTimeout(controlsTimeoutRef.current);
+    }
+    controlsTimeoutRef.current = window.setTimeout(() => {
+      if (isPlaying) {
+        setShowControls(false);
+      }
+    }, 3200);
+  }, [isPlaying]);
+
+  // Handle Play/Pause
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    audioEngine.resume();
+
+    if (video.paused) {
+      video.play().then(() => {
+        setIsPlaying(true);
+        mediaSessionManager.updatePlaybackState(true);
+        showOsd('Play', 'play');
+      }).catch((err) => {
+        console.warn('Playback error:', err);
+      });
+    } else {
+      video.pause();
+      setIsPlaying(false);
+      mediaSessionManager.updatePlaybackState(false);
+      showOsd('Pause', 'pause');
+    }
+  }, [showOsd]);
+
+  // Handle Stop
+  const handleStop = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.pause();
+    video.currentTime = 0;
+    setIsPlaying(false);
+    setCurrentTime(0);
+    mediaSessionManager.updatePlaybackState(false);
+    showOsd('Stop', 'stop');
+  }, [showOsd]);
+
+  // Seek relative
+  const seekRelative = useCallback((seconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const target = Math.max(0, Math.min(video.duration || 0, video.currentTime + seconds));
+    video.currentTime = target;
+    setCurrentTime(target);
+    showOsd(`${seconds > 0 ? '+' : ''}${seconds}s (${formatTimestamp(target)})`, 'seek');
+  }, [showOsd]);
+
+  // Seek to absolute position
+  const seekTo = useCallback((seconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = seconds;
+    setCurrentTime(seconds);
+  }, []);
+
+  useEffect(() => {
+    if (seekToRef) {
+      seekToRef.current = seekTo;
+    }
+  }, [seekToRef, seekTo]);
+
+  // Volume & Overdrive handling
+  const handleVolumeChange = useCallback((newVol: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    
+    // If volume is between 0 and 1, normal volume
+    // If volume is above 1, we utilize Web Audio Preamp for up to 200% VLC overdrive!
+    const clamped = Math.max(0, Math.min(2.0, newVol));
+    setVolume(clamped);
+
+    if (clamped <= 1.0) {
+      video.volume = clamped;
+      audioEngine.setPreamp(1.0);
+    } else {
+      video.volume = 1.0;
+      audioEngine.setPreamp(clamped);
+    }
+
+    if (clamped === 0) {
+      setIsMuted(true);
+      video.muted = true;
+    } else if (isMuted) {
+      setIsMuted(false);
+      video.muted = false;
+    }
+
+    const pct = Math.round(clamped * 100);
+    showOsd(pct > 100 ? `Volume: ${pct}% (VLC Overdrive)` : `Volume: ${pct}%`, 'volume');
+  }, [isMuted, showOsd]);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const nextMute = !isMuted;
+    setIsMuted(nextMute);
+    video.muted = nextMute;
+    showOsd(nextMute ? 'Mute' : `Volume: ${Math.round(volume * 100)}%`, nextMute ? 'mute' : 'volume');
+  }, [isMuted, volume, showOsd]);
+
+  // Playback Rate
+  const changePlaybackRate = useCallback((delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const newRate = Math.max(0.25, Math.min(4.0, Math.round((video.playbackRate + delta) * 10) / 10));
+    video.playbackRate = newRate;
+    setPlaybackRate(newRate);
+    showOsd(`Speed: ${newRate}x`, 'speed');
+  }, [showOsd]);
+
+  const setExactPlaybackRate = useCallback((rate: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.playbackRate = rate;
+    setPlaybackRate(rate);
+    showOsd(`Speed: ${rate}x`, 'speed');
+  }, [showOsd]);
+
+  // Fullscreen toggle
+  const toggleFullscreen = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (!document.fullscreenElement) {
+      container.requestFullscreen().then(() => {
+        setIsFullscreen(true);
+        showOsd('Fullscreen', 'fullscreen');
+      }).catch((err) => {
+        console.warn('Fullscreen request error:', err);
+      });
+    } else {
+      document.exitFullscreen().then(() => {
+        setIsFullscreen(false);
+        showOsd('Exit Fullscreen', 'fullscreen');
+      }).catch((err) => {
+        console.warn('Fullscreen exit error:', err);
+      });
+    }
+  }, [showOsd]);
+
+  // Picture in Picture
+  const togglePiP = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+        showOsd('Exit Picture-in-Picture', 'pip');
+      } else if (document.pictureInPictureEnabled) {
+        await video.requestPictureInPicture();
+        showOsd('Picture-in-Picture Active', 'pip');
+      }
+    } catch (e) {
+      console.warn('PiP error:', e);
+    }
+  }, [showOsd]);
+
+  // Frame Capture / Screenshot
+  const takeScreenshot = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0) return;
+
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Apply video effects filter if applicable
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const filename = `${(currentTrack?.title || 'video').replace(/[^a-z0-9_-]/gi, '_')}_${formatTimestamp(currentTime).replace(/:/g, '-')}.png`;
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        showOsd(`Snapshot Captured (${video.videoWidth}x${video.videoHeight})`, 'camera');
+      }, 'image/png');
+    } catch (e) {
+      console.warn('Screenshot error:', e);
+    }
+  }, [currentTrack, currentTime, showOsd]);
+
+  // A-B Loop Point Handling
+  const handleToggleLoopPoint = useCallback(() => {
+    if (loopPointA === null) {
+      setLoopPointA(currentTime);
+      showOsd(`Loop Point A set: ${formatTimestamp(currentTime)}`, 'loop');
+    } else if (loopPointB === null) {
+      if (currentTime > loopPointA) {
+        setLoopPointB(currentTime);
+        showOsd(`Loop A-B Active: ${formatTimestamp(loopPointA)} ➔ ${formatTimestamp(currentTime)}`, 'loop');
+      } else {
+        setLoopPointA(currentTime);
+        showOsd(`Loop Point A reset: ${formatTimestamp(currentTime)}`, 'loop');
+      }
+    } else {
+      setLoopPointA(null);
+      setLoopPointB(null);
+      showOsd('A-B Loop Cleared', 'loop');
+    }
+  }, [loopPointA, loopPointB, currentTime, showOsd]);
+
+  // Setup Media Source and HLS Stream Decoder
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !currentTrack) return;
+
+    // Reset previous Hls instance
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const isHls = currentTrack.src.includes('.m3u8') || currentTrack.type === 'stream';
+
+    if (isHls && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(currentTrack.src);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        video.play().then(() => setIsPlaying(true)).catch(() => {});
+      });
+
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) {
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR:
+              hls.startLoad();
+              break;
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              hls.recoverMediaError();
+              break;
+            default:
+              hls.destroy();
+              break;
+          }
+        }
+      });
+    } else {
+      video.src = currentTrack.src;
+      video.load();
+      video.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+
+    // Connect Web Audio API graph
+    audioEngine.attachMediaElement(video);
+    mediaSessionManager.updateMetadata(currentTrack);
+
+    setLoopPointA(null);
+    setLoopPointB(null);
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [currentTrack]);
+
+  // Register Hardware Keyboard Media Session handlers
+  useEffect(() => {
+    mediaSessionManager.registerHandlers({
+      onPlay: () => {
+        videoRef.current?.play();
+        setIsPlaying(true);
+        showOsd('Play (Media Key)', 'play');
+      },
+      onPause: () => {
+        videoRef.current?.pause();
+        setIsPlaying(false);
+        showOsd('Pause (Media Key)', 'pause');
+      },
+      onStop: () => {
+        handleStop();
+      },
+      onPrev: () => {
+        onPrevTrack();
+        showOsd('Previous Track', 'prev');
+      },
+      onNext: () => {
+        onNextTrack();
+        showOsd('Next Track', 'next');
+      },
+      onSeekBackward: (offset = 10) => {
+        seekRelative(-offset);
+      },
+      onSeekForward: (offset = 10) => {
+        seekRelative(offset);
+      },
+      onSeekTo: (pos) => {
+        seekTo(pos);
+      },
+    });
+  }, [handleStop, onPrevTrack, onNextTrack, seekRelative, seekTo, showOsd]);
+
+  // Video Event Listeners (timeupdate, progress, ended, A-B loop check)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const handleTimeUpdate = () => {
+      setCurrentTime(video.currentTime);
+      onCurrentTimeChange?.(video.currentTime);
+      mediaSessionManager.updatePositionState(video.duration, video.playbackRate, video.currentTime);
+
+      // Check A-B loop
+      if (loopPointA !== null && loopPointB !== null) {
+        if (video.currentTime >= loopPointB || video.currentTime < loopPointA) {
+          video.currentTime = loopPointA;
+        }
+      }
+    };
+
+    const handleLoadedMetadata = () => {
+      setDuration(video.duration || 0);
+      setPlaybackRate(video.playbackRate || 1.0);
+    };
+
+    const handleProgress = () => {
+      if (video.buffered.length > 0) {
+        const bufferedEnd = video.buffered.end(video.buffered.length - 1);
+        setBuffered(bufferedEnd);
+      }
+    };
+
+    const handleEnded = () => {
+      setIsPlaying(false);
+      onNextTrack();
+    };
+
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+
+    video.addEventListener('timeupdate', handleTimeUpdate);
+    video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('progress', handleProgress);
+    video.addEventListener('ended', handleEnded);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+    return () => {
+      video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('progress', handleProgress);
+      video.removeEventListener('ended', handleEnded);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [loopPointA, loopPointB, onNextTrack]);
+
+  // Global Keyboard Shortcuts Listener
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger if typing in an input or textarea
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
+        return;
+      }
+
+      switch (e.key) {
+        case ' ':
+        case 'k':
+        case 'K':
+          e.preventDefault();
+          togglePlay();
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          seekRelative(e.shiftKey ? -1 : -5);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          seekRelative(e.shiftKey ? 1 : 5);
+          break;
+        case 'j':
+        case 'J':
+          e.preventDefault();
+          seekRelative(-10);
+          break;
+        case 'l':
+        case 'L':
+          e.preventDefault();
+          seekRelative(10);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          handleVolumeChange(volume + 0.05);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          handleVolumeChange(volume - 0.05);
+          break;
+        case 'm':
+        case 'M':
+          e.preventDefault();
+          toggleMute();
+          break;
+        case 'f':
+        case 'F':
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        case 'c':
+        case 'C':
+          e.preventDefault();
+          onUpdateSubtitleSettings({ enabled: !subtitleSettings.enabled });
+          showOsd(subtitleSettings.enabled ? 'Subtitles: Off' : 'Subtitles: On', 'subtitles');
+          break;
+        case 'e':
+        case 'E':
+          e.preventDefault();
+          onOpenEqualizer();
+          break;
+        case 'p':
+        case 'P':
+          e.preventDefault();
+          togglePiP();
+          break;
+        case 's':
+        case 'S':
+          e.preventDefault();
+          takeScreenshot();
+          break;
+        case '[':
+          e.preventDefault();
+          changePlaybackRate(-0.1);
+          break;
+        case ']':
+          e.preventDefault();
+          changePlaybackRate(0.1);
+          break;
+        case '0':
+          e.preventDefault();
+          setExactPlaybackRate(1.0);
+          break;
+        case 'n':
+        case 'N':
+          e.preventDefault();
+          onNextTrack();
+          break;
+        case 'b':
+        case 'B':
+          e.preventDefault();
+          onPrevTrack();
+          break;
+        case 'a':
+        case 'A':
+          e.preventDefault();
+          handleToggleLoopPoint();
+          break;
+        case '?':
+          e.preventDefault();
+          onOpenShortcuts();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    togglePlay,
+    seekRelative,
+    volume,
+    handleVolumeChange,
+    toggleMute,
+    toggleFullscreen,
+    subtitleSettings.enabled,
+    onUpdateSubtitleSettings,
+    onOpenEqualizer,
+    togglePiP,
+    takeScreenshot,
+    changePlaybackRate,
+    setExactPlaybackRate,
+    onNextTrack,
+    onPrevTrack,
+    handleToggleLoopPoint,
+    onOpenShortcuts,
+    showOsd,
+  ]);
+
+  // Compute active subtitle cues
+  const activeTrack =
+    currentTrack?.subtitleTracks.find((t) => t.id === subtitleSettings.selectedTrackId) ||
+    currentTrack?.subtitleTracks[0];
+
+  // CSS Filter String for Video Effects
+  const videoFilterStyle = `brightness(${videoEffects.brightness}%) contrast(${videoEffects.contrast}%) saturate(${videoEffects.saturation}%) hue-rotate(${videoEffects.hue}deg) invert(${videoEffects.invert}%) sepia(${videoEffects.sepia}%) grayscale(${videoEffects.grayscale}%) blur(${videoEffects.blur}px)`;
+
+  // Video transform for rotation and horizontal flip
+  const videoTransformStyle = `rotate(${videoEffects.rotate}deg) ${videoEffects.flipH ? 'scaleX(-1)' : ''}`;
+
+  // Aspect ratio class
+  const aspectRatioClass =
+    videoEffects.aspectRatio === '16:9'
+      ? 'aspect-video object-cover'
+      : videoEffects.aspectRatio === '4:3'
+      ? 'aspect-4/3 object-cover'
+      : videoEffects.aspectRatio === '21:9'
+      ? 'aspect-[21/9] object-cover'
+      : videoEffects.aspectRatio === '1:1'
+      ? 'aspect-square object-cover'
+      : videoEffects.aspectRatio === 'fill'
+      ? 'w-full h-full object-fill'
+      : videoEffects.aspectRatio === 'fit'
+      ? 'w-full h-full object-contain'
+      : 'w-full h-full object-contain';
+
+  // Scrub bar hover handler
+  const handleScrubMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setScrubHoverPercent(pos * 100);
+    setScrubHoverTime(pos * (duration || 0));
+  };
+
+  const handleScrubClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const target = pos * (duration || 0);
+    seekTo(target);
+  };
+
+  const currentPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={resetControlsTimeout}
+      onClick={resetControlsTimeout}
+      className={`relative w-full h-full bg-[#07080d] select-none overflow-hidden flex flex-col justify-between ${
+        isFullscreen ? 'fixed inset-0 z-50' : ''
+      }`}
+    >
+      {/* 1. TOP BAR (Auto-hiding in video) */}
+      <div
+        className={`absolute top-0 inset-x-0 z-30 flex items-center justify-between px-6 py-4 bg-gradient-to-b from-black/85 via-black/40 to-transparent transition-opacity duration-300 ${
+          showControls || !isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        {/* Left: Brand & Track Info */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white font-black text-sm tracking-tighter shadow-sm">
+              ▲
+            </div>
+            <span className="text-sm font-bold tracking-tight text-white hidden sm:inline">
+              VLC <span className="text-orange-400 font-normal">Obsidian</span>
+            </span>
+          </div>
+
+          <span className="text-slate-600 hidden sm:inline">/</span>
+
+          <div className="min-w-0">
+            <h1 className="text-sm font-medium text-slate-100 truncate max-w-xs sm:max-w-md lg:max-w-xl">
+              {currentTrack?.title || 'No Media Loaded'}
+            </h1>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <span className="font-mono text-orange-400/90">{currentTrack?.format || 'VLC ENGINE'}</span>
+              <span>·</span>
+              <span>{currentTrack?.artist || 'Ready'}</span>
+              {currentTrack?.resolution && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono text-slate-400">{currentTrack.resolution}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Quick Action Modals Trigger */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={onOpenMediaInfo}
+            title="Media & Codec Information (Ctrl+I)"
+            className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-medium flex items-center gap-1.5"
+          >
+            <Tv className="w-4 h-4 text-sky-400" />
+            <span className="hidden md:inline">Codec Info</span>
+          </button>
+
+          <button
+            onClick={onOpenPlaylist}
+            title="Open Playlist / Queue"
+            className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-medium flex items-center gap-1.5"
+          >
+            <Music className="w-4 h-4 text-orange-400" />
+            <span className="hidden md:inline">Playlist ({playlist.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. CENTER STAGE (Video viewport or Audio Vinyl Disc) */}
+      <div
+        className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden cursor-pointer"
+        onClick={togglePlay}
+      >
+        {/* Actual HTML5 Video Element */}
+        <video
+          ref={videoRef}
+          playsInline
+          crossOrigin="anonymous"
+          className={`${
+            currentTrack?.type === 'audio' ? 'hidden' : 'max-h-full max-w-full'
+          } ${aspectRatioClass} transition-transform duration-200`}
+          style={{
+            filter: videoFilterStyle,
+            transform: videoTransformStyle,
+          }}
+        />
+
+        {/* Audio Mode Graphic (Vinyl record + Ambient Spectrum) */}
+        {currentTrack?.type === 'audio' && (
+          <div className="relative flex flex-col items-center justify-center gap-6 p-6 z-10 w-full max-w-2xl text-center">
+            {/* Visualizer Ambient Backdrop */}
+            <div className="absolute inset-0 -z-10 flex items-center justify-center opacity-40">
+              <AudioVisualizer
+                mode={audioSettings.visualizerMode === 'off' ? 'circle' : audioSettings.visualizerMode}
+                theme={audioSettings.visualizerTheme}
+                isPlaying={isPlaying}
+              />
+            </div>
+
+            {/* Vinyl Record */}
+            <div className="relative group">
+              <div
+                className={`w-52 h-52 sm:w-64 sm:h-64 rounded-full bg-[#111420] border-4 border-[#1e2436] shadow-2xl flex items-center justify-center p-2 transition-transform ${
+                  isPlaying ? 'animate-[spin_12s_linear_infinite]' : ''
+                }`}
+              >
+                {/* Vinyl Grooves */}
+                <div className="w-full h-full rounded-full border border-slate-800/80 flex items-center justify-center">
+                  <div className="w-3/4 h-3/4 rounded-full border border-slate-800/60 flex items-center justify-center">
+                    {/* Album Art Center Label */}
+                    <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden border-2 border-orange-500/60 shadow-inner relative">
+                      <img
+                        src={currentTrack.artwork || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80'}
+                        alt={currentTrack.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-black/20" />
+                      <div className="absolute inset-0 m-auto w-3.5 h-3.5 bg-black rounded-full border border-slate-700" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Audio Info */}
+            <div className="space-y-1.5 z-10">
+              <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                {currentTrack.title}
+              </h2>
+              <div className="text-sm text-slate-300">
+                {currentTrack.artist} — {currentTrack.album}
+              </div>
+              <div className="flex items-center justify-center gap-2 text-xs text-orange-400/90 font-mono">
+                <span>{currentTrack.codec || currentTrack.format}</span>
+                <span>·</span>
+                <span>{currentTrack.sampleRate || '48,000 Hz'}</span>
+                <span>·</span>
+                <span>{currentTrack.audioChannels || 'Stereo 2.0'}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Subtitle Overlay Engine */}
+        {activeTrack && (
+          <SubtitleOverlay
+            cues={activeTrack.cues}
+            currentTime={currentTime}
+            settings={subtitleSettings}
+          />
+        )}
+
+        {/* OSD (On Screen Display) Flash Banner */}
+        {osdMessage && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-40 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-5 py-3 bg-black/85 border border-slate-700/80 backdrop-blur-md rounded-2xl shadow-2xl flex items-center gap-3 text-white">
+              <div className="w-7 h-7 rounded-lg bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0">
+                {osdIcon === 'play' && <Play className="w-4 h-4 fill-current" />}
+                {osdIcon === 'pause' && <Pause className="w-4 h-4 fill-current" />}
+                {osdIcon === 'stop' && <Square className="w-4 h-4 fill-current" />}
+                {osdIcon === 'volume' && <Volume2 className="w-4 h-4" />}
+                {osdIcon === 'mute' && <VolumeX className="w-4 h-4" />}
+                {osdIcon === 'camera' && <Camera className="w-4 h-4" />}
+                {osdIcon === 'fullscreen' && <Maximize className="w-4 h-4" />}
+                {osdIcon === 'loop' && <Repeat className="w-4 h-4" />}
+                {osdIcon === 'subtitles' && <Subtitles className="w-4 h-4" />}
+                {!['play', 'pause', 'stop', 'volume', 'mute', 'camera', 'fullscreen', 'loop', 'subtitles'].includes(osdIcon) && (
+                  <Sliders className="w-4 h-4" />
+                )}
+              </div>
+              <span className="text-sm font-semibold tracking-wide font-mono">{osdMessage}</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. BOTTOM CONTROL BAR (Auto-hiding in video) */}
+      <div
+        className={`relative z-30 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-6 pt-4 pb-5 space-y-3 transition-opacity duration-300 ${
+          showControls || !isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Scrub Bar / Timeline with Buffer & A-B markers */}
+        <div
+          className="relative h-6 flex items-center cursor-pointer group"
+          onMouseMove={handleScrubMouseMove}
+          onMouseLeave={() => setScrubHoverTime(null)}
+          onClick={handleScrubClick}
+        >
+          {/* Background Rail */}
+          <div className="relative w-full h-1.5 group-hover:h-2.5 bg-slate-800/80 rounded-full overflow-hidden transition-all duration-150">
+            {/* Buffered Progress */}
+            <div
+              className="absolute top-0 bottom-0 left-0 bg-slate-600/50 rounded-full"
+              style={{ width: `${bufferedPercent}%` }}
+            />
+            {/* Playback Progress */}
+            <div
+              className="absolute top-0 bottom-0 left-0 bg-gradient-to-r from-orange-600 to-orange-400 rounded-full"
+              style={{ width: `${currentPercent}%` }}
+            />
+          </div>
+
+          {/* Scrubber Knob */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-md border-2 border-orange-500 scale-0 group-hover:scale-100 transition-transform pointer-events-none"
+            style={{ left: `calc(${currentPercent}% - 7px)` }}
+          />
+
+          {/* A-B Loop Indicators on timeline */}
+          {loopPointA !== null && duration > 0 && (
+            <div
+              className="absolute top-0 bottom-0 w-1 bg-emerald-400 pointer-events-none"
+              style={{ left: `${(loopPointA / duration) * 100}%` }}
+              title={`Loop Point A: ${formatTimestamp(loopPointA)}`}
+            />
+          )}
+          {loopPointB !== null && duration > 0 && (
+            <div
+              className="absolute top-0 bottom-0 w-1 bg-emerald-400 pointer-events-none"
+              style={{ left: `${(loopPointB / duration) * 100}%` }}
+              title={`Loop Point B: ${formatTimestamp(loopPointB)}`}
+            />
+          )}
+
+          {/* Hover Time Tooltip */}
+          {scrubHoverTime !== null && (
+            <div
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-mono text-white pointer-events-none shadow-lg tabular-nums"
+              style={{ left: `${scrubHoverPercent}%` }}
+            >
+              {formatTimestamp(scrubHoverTime)}
+            </div>
+          )}
+        </div>
+
+        {/* Primary Controls Row */}
+        <div className="flex items-center justify-between gap-4">
+          {/* Left Controls: Transport buttons + Volume + Time */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Prev Track */}
+            <button
+              onClick={onPrevTrack}
+              title="Previous Track (B or Media Key)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            >
+              <SkipBack className="w-4 h-4" />
+            </button>
+
+            {/* Seek -10s */}
+            <button
+              onClick={() => seekRelative(-10)}
+              title="Seek -10s (J)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-mono"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+
+            {/* Big Play / Pause */}
+            <button
+              onClick={togglePlay}
+              title="Play/Pause (Space)"
+              className="w-10 h-10 rounded-xl bg-orange-500 hover:bg-orange-400 text-white flex items-center justify-center shadow-md transition-all active:scale-95 glow-orange"
+            >
+              {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+            </button>
+
+            {/* Seek +10s */}
+            <button
+              onClick={() => seekRelative(10)}
+              title="Seek +10s (L)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-mono"
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+
+            {/* Next Track */}
+            <button
+              onClick={onNextTrack}
+              title="Next Track (N or Media Key)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            >
+              <SkipForward className="w-4 h-4" />
+            </button>
+
+            {/* Stop */}
+            <button
+              onClick={handleStop}
+              title="Stop Playback"
+              className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors hidden sm:block"
+            >
+              <Square className="w-4 h-4" />
+            </button>
+
+            {/* Volume Control with Overdrive (up to 200%) */}
+            <div className="flex items-center gap-1.5 ml-2 group relative">
+              <button
+                onClick={toggleMute}
+                title="Mute / Unmute (M)"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+              >
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="w-4 h-4 text-rose-400" />
+                ) : volume > 1.0 ? (
+                  <Volume2 className="w-4 h-4 text-orange-400" />
+                ) : volume < 0.5 ? (
+                  <Volume1 className="w-4 h-4" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+
+              <div className="w-20 sm:w-24 flex items-center">
+                <input
+                  type="range"
+                  min="0"
+                  max="2.0"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                  className="w-full cursor-pointer accent-orange-500 h-1.5"
+                  title={`Volume: ${Math.round(volume * 100)}% (Drag past 100% for VLC Overdrive)`}
+                />
+              </div>
+
+              <span
+                className={`text-[10px] font-mono tabular-nums w-8 hidden sm:inline ${
+                  volume > 1.0 ? 'text-orange-400 font-bold' : 'text-slate-400'
+                }`}
+              >
+                {isMuted ? '0%' : `${Math.round(volume * 100)}%`}
+              </span>
+            </div>
+
+            {/* Time Stamp (Click to toggle elapsed vs remaining) */}
+            <div
+              onClick={() => setShowRemainingTime(!showRemainingTime)}
+              className="text-xs font-mono text-slate-300 tabular-nums ml-2 cursor-pointer hover:text-white select-none whitespace-nowrap"
+              title="Click to toggle time remaining"
+            >
+              <span>{formatTimestamp(currentTime)}</span>
+              <span className="text-slate-500 mx-1">/</span>
+              <span className="text-slate-400">
+                {showRemainingTime
+                  ? `-${formatTimestamp(Math.max(0, duration - currentTime))}`
+                  : formatTimestamp(duration)}
+              </span>
+            </div>
+          </div>
+
+          {/* Right Controls: Speed, A-B, Subtitles, EQ, Video FX, PiP, Fullscreen */}
+          <div className="flex items-center gap-1 sm:gap-2">
+            {/* Playback Speed selector */}
+            <div className="relative group">
+              <button
+                className="px-2 py-1 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-mono font-medium rounded-lg border border-slate-700/60 transition-colors"
+                title="Playback Speed ([ / ])"
+              >
+                {playbackRate}x
+              </button>
+              <div className="absolute bottom-full right-0 mb-2 hidden group-hover:flex flex-col bg-[#121622] border border-slate-800 rounded-xl p-1 shadow-2xl z-40 min-w-24">
+                {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((rate) => (
+                  <button
+                    key={rate}
+                    onClick={() => setExactPlaybackRate(rate)}
+                    className={`px-3 py-1.5 text-xs font-mono text-left rounded-md transition-colors ${
+                      playbackRate === rate
+                        ? 'bg-orange-500 text-white font-bold'
+                        : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* A-B Loop Button */}
+            <button
+              onClick={handleToggleLoopPoint}
+              title="A-B Loop Repeater (A)"
+              className={`p-2 rounded-lg transition-colors border text-xs font-mono font-bold flex items-center gap-0.5 ${
+                loopPointA !== null
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                  : 'text-slate-300 hover:text-white border-transparent hover:bg-white/10'
+              }`}
+            >
+              <span>A-B</span>
+              {loopPointA !== null && !loopPointB && <span className="text-[9px] animate-pulse">·</span>}
+            </button>
+
+            {/* Subtitles Button */}
+            <button
+              onClick={onOpenSubtitles}
+              title="Subtitle & Transcript Engine (C)"
+              className={`p-2 rounded-lg transition-colors relative ${
+                subtitleSettings.enabled
+                  ? 'text-orange-400 bg-orange-500/15'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Subtitles className="w-4 h-4" />
+              {subtitleSettings.enabled && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-orange-500" />
+              )}
+            </button>
+
+            {/* Audio Equalizer Button */}
+            <button
+              onClick={onOpenEqualizer}
+              title="10-Band Audio Equalizer (E)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            >
+              <Sliders className="w-4 h-4 text-orange-400" />
+            </button>
+
+            {/* Video Effects Button */}
+            {currentTrack?.type !== 'audio' && (
+              <button
+                onClick={onOpenVideoEffects}
+                title="Video Color & Aspect Ratio Effects"
+                className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors hidden sm:block"
+              >
+                <Film className="w-4 h-4 text-sky-400" />
+              </button>
+            )}
+
+            {/* Frame Snapshot */}
+            {currentTrack?.type !== 'audio' && (
+              <button
+                onClick={takeScreenshot}
+                title="Take Video Snapshot / Screenshot (S)"
+                className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors hidden md:block"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Picture-in-Picture */}
+            {currentTrack?.type !== 'audio' && (
+              <button
+                onClick={togglePiP}
+                title="Picture-in-Picture Mini Player (P)"
+                className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors hidden sm:block"
+              >
+                <PictureInPicture className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Fullscreen */}
+            <button
+              onClick={toggleFullscreen}
+              title="Fullscreen Mode (F)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            >
+              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
