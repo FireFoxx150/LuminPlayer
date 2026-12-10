@@ -193,12 +193,14 @@ export const VideoEffectsModal: React.FC<VideoEffectsModalProps> = ({
             </div>
 
             {/* Aspect Ratio Options */}
-            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5">
               {[
                 { id: 'auto', label: 'Auto' },
                 { id: '16:9', label: '16:9' },
                 { id: '4:3', label: '4:3' },
                 { id: '21:9', label: '21:9' },
+                { id: '1.85:1', label: '1.85:1' },
+                { id: '2.35:1', label: '2.35:1' },
                 { id: '1:1', label: '1:1' },
                 { id: 'fill', label: 'Fill' },
                 { id: 'fit', label: 'Fit' },

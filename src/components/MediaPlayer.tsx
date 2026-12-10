@@ -527,11 +527,12 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       }
     };
 
+    // Cached files may never fire `progress`, so also refresh on load events,
+    // and reset to 0 when a new file empties the buffer.
     const handleProgress = () => {
-      if (video.buffered.length > 0) {
-        const bufferedEnd = video.buffered.end(video.buffered.length - 1);
-        setBuffered(bufferedEnd);
-      }
+      setBuffered(
+        video.buffered.length > 0 ? video.buffered.end(video.buffered.length - 1) : 0,
+      );
     };
 
     const handleEnded = () => {
@@ -547,7 +548,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
 
     video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
-    video.addEventListener('progress', handleProgress);
+    const bufferEvents = ['progress', 'emptied', 'loadedmetadata', 'loadeddata', 'canplaythrough', 'seeked'] as const;
+    bufferEvents.forEach((name) => video.addEventListener(name, handleProgress));
     video.addEventListener('ended', handleEnded);
     video.addEventListener('pause', handlePause);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -555,7 +557,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     return () => {
       video.removeEventListener('timeupdate', handleTimeUpdate);
       video.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      video.removeEventListener('progress', handleProgress);
+      bufferEvents.forEach((name) => video.removeEventListener(name, handleProgress));
       video.removeEventListener('ended', handleEnded);
       video.removeEventListener('pause', handlePause);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
@@ -725,6 +727,10 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       ? 'aspect-4/3 object-cover'
       : videoEffects.aspectRatio === '21:9'
       ? 'aspect-[21/9] object-cover'
+      : videoEffects.aspectRatio === '1.85:1'
+      ? 'aspect-[1.85/1] object-cover'
+      : videoEffects.aspectRatio === '2.35:1'
+      ? 'aspect-[2.35/1] object-cover'
       : videoEffects.aspectRatio === '1:1'
       ? 'aspect-square object-cover'
       : videoEffects.aspectRatio === 'fill'

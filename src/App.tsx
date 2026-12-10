@@ -8,6 +8,7 @@ import {
 } from './types/media';
 import { SAMPLE_MEDIA_LIBRARY } from './data/sampleMedia';
 import { getNextIndex } from './services/playlistNavigation';
+import { naturalCompare } from './services/naturalSort';
 
 // Local files are object URLs. Release them when their item leaves the playlist,
 // or the browser keeps the whole file in memory until the page closes.
@@ -225,7 +226,9 @@ export default function App() {
 
     const newMediaItems: MediaItem[] = [];
 
-    Array.from(files).forEach((file) => {
+    Array.from(files)
+      .sort((a, b) => naturalCompare(a.name, b.name))
+      .forEach((file) => {
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
 
       // Check if it's a subtitle file
@@ -279,7 +282,9 @@ export default function App() {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const items: MediaItem[] = Array.from(files).map((file, idx) => {
+    const items: MediaItem[] = Array.from(files)
+      .sort((a, b) => naturalCompare(a.name, b.name))
+      .map((file, idx) => {
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
       const objUrl = URL.createObjectURL(file);

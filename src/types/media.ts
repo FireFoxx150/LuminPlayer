@@ -62,7 +62,7 @@ export interface VideoEffects {
   blur: number;       // 0 to 10px (0 is default)
   flipH: boolean;     // horizontal flip
   rotate: number;     // 0, 90, 180, 270 degrees
-  aspectRatio: 'auto' | '16:9' | '4:3' | '21:9' | '1:1' | 'fill' | 'fit';
+  aspectRatio: 'auto' | '16:9' | '4:3' | '21:9' | '1.85:1' | '2.35:1' | '1:1' | 'fill' | 'fit';
 }
 
 export interface MediaItem {

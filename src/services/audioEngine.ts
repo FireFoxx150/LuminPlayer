@@ -43,6 +43,11 @@ export const EQUALIZER_PRESETS: Record<string, EqualizerPreset> = {
     gains: [-2.5, -3, -1, 3, 5, 5, 4, 2, -1, -2.5],
     preamp: 1.05,
   },
+  voice: {
+    name: 'Voice',
+    gains: [-2, -2, 0, 0, 2, 3, 4, 2, 0, 0],
+    preamp: 1.0,
+  },
   electronic: {
     name: 'Electronic / Club',
     gains: [6, 5.5, 2, 0, 1.5, 3, 4, 4.5, 5, 2],
