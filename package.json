@@ -57,7 +57,7 @@
       "category": "AudioVideo",
       "synopsis": "Media player with equalizer and subtitles",
       "description": "Lumin Player plays local and streamed video and audio with a 10-band equalizer, subtitles, and keyboard shortcuts.",
-      "maintainer": "Lumin Player <lumin-player@example.invalid>"
+      "maintainer": "Matthew Allwood <firefoxx.ms@gmail.com>"
     }
   }
 }
