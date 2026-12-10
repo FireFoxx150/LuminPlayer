@@ -4,13 +4,16 @@
   "license": "GPL-3.0-only",
   "version": "0.1.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "desktop:dev": "vite build --mode electron && electron .",
+    "desktop:build": "vite build --mode electron && electron-builder --linux"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",
@@ -28,8 +31,33 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "build": {
+    "appId": "com.lumin.player",
+    "productName": "Lumin Player",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "icon": "public/icons/icon-512.png",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "synopsis": "Media player with equalizer and subtitles",
+      "description": "Lumin Player plays local and streamed video and audio with a 10-band equalizer, subtitles, and keyboard shortcuts.",
+      "maintainer": "Lumin Player <lumin-player@example.invalid>"
+    }
   }
 }

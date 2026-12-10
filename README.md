@@ -42,6 +42,17 @@ Then open the URL that Vite prints (port 3000).
 
 The production build is an installable PWA. It precaches the app shell (JS, CSS, fonts, icons) so the interface loads offline. Media is never cached: local files are not saved across reloads, and remote streams always load from the network. The service worker is disabled in `bun run dev`.
 
+## Desktop app (Electron)
+
+Lumin Player also builds as a desktop program. The desktop build uses relative asset paths and no service worker.
+
+```bash
+bun run desktop:dev      # build and open the desktop window
+bun run desktop:build    # build AppImage and deb packages into release/
+```
+
+The packages are written to `release/` (git-ignored). Set `build.linux.maintainer` in `package.json` before publishing a `.deb`.
+
 ## Fonts
 
 Plus Jakarta Sans and JetBrains Mono are bundled from `@fontsource`, so the app makes no font requests to Google.

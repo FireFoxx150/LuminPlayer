@@ -4,12 +4,15 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  // The desktop build loads files from disk: relative asset paths, and no service worker.
+  const desktop = mode === 'electron';
   return {
+    base: desktop ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      ...(desktop ? [] : [VitePWA({
         // Precache only the app shell. Media is never precached or cached at
         // runtime, so range requests for seeking go straight to the network.
         registerType: 'autoUpdate',
@@ -29,7 +32,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,png,woff2}'],
         },
-      }),
+      })]),
     ],
     resolve: {
       alias: {
