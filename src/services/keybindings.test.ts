@@ -41,7 +41,7 @@ describe('findAction with the defaults', () => {
     expect(findAction(bindings, ' ')).toBe('play');
     expect(findAction(bindings, 'k')).toBe('play');
     expect(findAction(bindings, 'Shift+ArrowLeft')).toBe('seekBackFine');
-    expect(findAction(bindings, 'Ctrl+j')).toBe('stats');
+    expect(findAction(bindings, 'Alt+j')).toBe('stats');
   });
 
   test('keeps plain j as fast seek, not statistics', () => {

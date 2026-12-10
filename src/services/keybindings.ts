@@ -56,7 +56,7 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'pip', label: 'Picture-in-picture mini player', group: 'display', defaults: ['p'] },
   { id: 'screenshot', label: 'Take screenshot', group: 'display', defaults: ['s'] },
   { id: 'resetVideo', label: 'Reset video colour and geometry', group: 'display', defaults: ['r'] },
-  { id: 'stats', label: 'Playback statistics', group: 'display', defaults: ['Ctrl+j'] },
+  { id: 'stats', label: 'Playback statistics', group: 'display', defaults: ['Alt+j'] },
   { id: 'shortcuts', label: 'Shortcuts guide', group: 'display', defaults: ['?'] },
 ];
 
