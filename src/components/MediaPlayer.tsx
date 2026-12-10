@@ -358,7 +358,15 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   // Setup Media Source and HLS Stream Decoder
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !currentTrack) return;
+    if (!video) return;
+
+    // Queue emptied: stop the element so the last track doesn't keep playing.
+    if (!currentTrack) {
+      video.pause();
+      video.removeAttribute('src');
+      setIsPlaying(false);
+      return;
+    }
 
     // Reset previous Hls instance
     if (hlsRef.current) {

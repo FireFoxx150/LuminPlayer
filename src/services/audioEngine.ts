@@ -103,8 +103,9 @@ class AudioEngine {
       // Check if element already has a source
       if (this.currentElement !== element) {
         this.currentElement = element;
-        // Drop the previous element's node first: if creating the new one fails,
-        // the graph must not keep routing the old element.
+        // Cut the previous element's chain before anything else: if creating the
+        // new source fails below, the old element must not stay audible.
+        this.disconnectAll();
         this.source = null;
         // In Web Audio, createMediaElementSource can only be called once per media element
         try {
