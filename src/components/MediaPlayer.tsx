@@ -519,6 +519,31 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     };
   }, [currentTrack]);
 
+  // Desktop menu bar commands that belong to the player (see App.tsx for the others)
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      switch ((e as CustomEvent<string>).detail) {
+        case 'play':
+          togglePlay();
+          break;
+        case 'fullscreen':
+          toggleFullscreen();
+          break;
+        case 'screenshot':
+          takeScreenshot();
+          break;
+        case 'snapshotSeries':
+          takeSnapshotSeries();
+          break;
+        case 'stats':
+          setShowStats((v) => !v);
+          break;
+      }
+    };
+    window.addEventListener('lumin-menu', onMenu);
+    return () => window.removeEventListener('lumin-menu', onMenu);
+  }, [togglePlay, toggleFullscreen, takeScreenshot, takeSnapshotSeries]);
+
   // Register Hardware Keyboard Media Session handlers
   useEffect(() => {
     mediaSessionManager.registerHandlers({

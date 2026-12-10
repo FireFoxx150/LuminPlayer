@@ -195,6 +195,50 @@ export default function App() {
     setPlaylist((prev) => prev.map((item) => (item.id === currentTrack.id ? updated : item)));
   };
 
+  // Desktop menu bar: the main process sends a command id, which is re-dispatched as a
+  // window event so each component can handle its own entries. Browsers have no bridge.
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      switch ((e as CustomEvent<string>).detail) {
+        case 'open':
+          fileInputRef.current?.click();
+          break;
+        case 'prev':
+          handlePrevTrack();
+          break;
+        case 'next':
+          handleNextTrack();
+          break;
+        case 'playlist':
+          setIsPlaylistOpen(true);
+          break;
+        case 'equalizer':
+          setIsEqualizerOpen(true);
+          break;
+        case 'videoEffects':
+          setIsVideoEffectsOpen(true);
+          break;
+        case 'subtitles':
+          setIsSubtitlesOpen(true);
+          break;
+        case 'mediaInfo':
+          setIsMediaInfoOpen(true);
+          break;
+        case 'shortcuts':
+          setIsShortcutsOpen(true);
+          break;
+      }
+    };
+    window.addEventListener('lumin-menu', onMenu);
+    const unsubscribe = window.luminDesktop?.onMenuCommand((id) =>
+      window.dispatchEvent(new CustomEvent('lumin-menu', { detail: id })),
+    );
+    return () => {
+      window.removeEventListener('lumin-menu', onMenu);
+      unsubscribe?.();
+    };
+  });
+
   // Drag and drop handler
   const handleDragEnter = (e: React.DragEvent) => {
     e.preventDefault();
