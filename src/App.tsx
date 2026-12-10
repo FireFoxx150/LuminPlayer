@@ -8,6 +8,14 @@ import {
 } from './types/media';
 import { SAMPLE_MEDIA_LIBRARY } from './data/sampleMedia';
 import { getNextIndex } from './services/playlistNavigation';
+
+// Local files are object URLs. Release them when their item leaves the playlist,
+// or the browser keeps the whole file in memory until the page closes.
+function revokeBlobUrls(items: MediaItem[]): void {
+  for (const item of items) {
+    if (item.src.startsWith('blob:')) URL.revokeObjectURL(item.src);
+  }
+}
 import {
   KeyBindings,
   defaultKeyBindings,
@@ -161,6 +169,7 @@ export default function App() {
   };
 
   const handleRemoveTrack = (id: string) => {
+    revokeBlobUrls(playlist.filter((t) => t.id === id));
     setPlaylist((prev) => {
       const filtered = prev.filter((t) => t.id !== id);
       if (filtered.length === 0) {
@@ -171,6 +180,7 @@ export default function App() {
   };
 
   const handleClearPlaylist = () => {
+    revokeBlobUrls(playlist);
     setPlaylist([]);
   };
 

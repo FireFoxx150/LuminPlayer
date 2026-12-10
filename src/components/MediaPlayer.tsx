@@ -381,8 +381,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         return;
       }
       // hls.js is loaded on demand so it stays out of the main bundle.
-      const { default: Hls } = await import('hls.js');
+      const loaded = await import('hls.js').catch(() => null);
       if (cancelled) return;
+      if (!loaded) {
+        showOsd('Could not load the stream player', 'info');
+        return;
+      }
+      const Hls = loaded.default;
 
       if (!Hls.isSupported()) {
         playNative();
@@ -673,17 +678,25 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       const video = videoRef.current;
       if (!video) return;
       const quality = video.getVideoPlaybackQuality();
+      // Read the element's own ranges: cached media may never fire a progress
+      // event, so the `buffered` state can stay at 0 while the file is fully loaded.
+      let bufferedEnd = video.currentTime;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) <= video.currentTime && video.currentTime <= video.buffered.end(i)) {
+          bufferedEnd = video.buffered.end(i);
+        }
+      }
       setStatsSnapshot({
         dropped: quality.droppedVideoFrames,
         total: quality.totalVideoFrames,
-        bufferAhead: Math.max(0, buffered - video.currentTime),
+        bufferAhead: Math.max(0, bufferedEnd - video.currentTime),
         resolution: video.videoWidth ? `${video.videoWidth} x ${video.videoHeight}` : 'audio only',
       });
     };
     update();
     const id = window.setInterval(update, 500);
     return () => window.clearInterval(id);
-  }, [showStats, buffered]);
+  }, [showStats]);
 
   // Compute active subtitle cues
   const activeTrack =
