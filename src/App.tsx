@@ -7,6 +7,7 @@ import {
   SubtitleTrack,
 } from './types/media';
 import { SAMPLE_MEDIA_LIBRARY } from './data/sampleMedia';
+import { getNextIndex } from './services/playlistNavigation';
 import { MediaPlayer } from './components/MediaPlayer';
 import { EqualizerModal } from './components/EqualizerModal';
 import { SubtitleManagerModal } from './components/SubtitleManagerModal';
@@ -107,10 +108,9 @@ export default function App() {
   // Persist playlist changes to localStorage
   useEffect(() => {
     try {
-      // Filter out blob URLs from localStorage serialization
-      const serializable = playlist.map((item) =>
-        item.src.startsWith('blob:') ? { ...item, src: '' } : item
-      );
+      // Blob URLs die with the page, so local files are not saved: a reload
+      // would otherwise restore them with an empty src that cannot play.
+      const serializable = playlist.filter((item) => !item.src.startsWith('blob:'));
       localStorage.setItem('vlc_playlist', JSON.stringify(serializable));
     } catch {
       // Ignore
@@ -119,24 +119,11 @@ export default function App() {
 
   // Next / Previous navigation
   const handleNextTrack = () => {
-    if (playlist.length === 0) return;
-    if (repeatMode === 'one') {
-      // replay current
-      return;
-    }
-    if (isShuffled && playlist.length > 1) {
-      let nextIdx = Math.floor(Math.random() * playlist.length);
-      while (nextIdx === currentIndex && playlist.length > 1) {
-        nextIdx = Math.floor(Math.random() * playlist.length);
-      }
-      setCurrentIndex(nextIdx);
-    } else {
-      if (currentIndex < playlist.length - 1) {
-        setCurrentIndex(currentIndex + 1);
-      } else if (repeatMode === 'all') {
-        setCurrentIndex(0);
-      }
-    }
+    const next = getNextIndex(currentIndex, playlist.length, {
+      shuffle: isShuffled,
+      repeat: repeatMode,
+    });
+    if (next !== null) setCurrentIndex(next);
   };
 
   const handlePrevTrack = () => {
@@ -317,7 +304,7 @@ export default function App() {
             ▲
           </div>
           <span className="text-base font-bold tracking-tight text-white">
-            VLC <span className="text-orange-400 font-normal">Obsidian</span>
+            Lumin <span className="text-orange-400 font-normal">Player</span>
           </span>
         </div>
 

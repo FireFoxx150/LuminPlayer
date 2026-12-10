@@ -76,7 +76,7 @@ class MediaSessionManager {
 
       navigator.mediaSession.metadata = new MediaMetadata({
         title: item.title,
-        artist: item.artist || 'VLC Obsidian Media Player',
+        artist: item.artist || 'Lumin Player',
         album: item.album || (item.type === 'video' ? 'Video Library' : 'Audio Library'),
         artwork: defaultArtwork,
       });

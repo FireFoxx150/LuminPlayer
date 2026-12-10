@@ -28,10 +28,13 @@ export function parseTimestamp(timeStr: string): number {
 
 export function formatTimestamp(seconds: number, format: 'srt' | 'vtt' | 'display' = 'display'): string {
   if (isNaN(seconds) || seconds < 0) seconds = 0;
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
-  const ms = Math.floor((seconds % 1) * 1000);
+  // Round to whole milliseconds first; truncating (seconds % 1) * 1000 drops
+  // a millisecond when the float is slightly below the value (1.001 -> .000).
+  const totalMs = Math.round(seconds * 1000);
+  const hrs = Math.floor(totalMs / 3_600_000);
+  const mins = Math.floor((totalMs % 3_600_000) / 60_000);
+  const secs = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
 
   if (format === 'display') {
     if (hrs > 0) {

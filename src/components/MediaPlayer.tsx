@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import {
   MediaItem,
   SubtitleSettings,
@@ -344,9 +344,29 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       hlsRef.current = null;
     }
 
+    let cancelled = false;
     const isHls = currentTrack.src.includes('.m3u8') || currentTrack.type === 'stream';
 
-    if (isHls && Hls.isSupported()) {
+    const playNative = () => {
+      video.src = currentTrack.src;
+      video.load();
+      video.play().then(() => setIsPlaying(true)).catch(() => {});
+    };
+
+    const loadSource = async () => {
+      if (!isHls) {
+        playNative();
+        return;
+      }
+      // hls.js is loaded on demand so it stays out of the main bundle.
+      const { default: Hls } = await import('hls.js');
+      if (cancelled) return;
+
+      if (!Hls.isSupported()) {
+        playNative();
+        return;
+      }
+
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
@@ -374,11 +394,9 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
           }
         }
       });
-    } else {
-      video.src = currentTrack.src;
-      video.load();
-      video.play().then(() => setIsPlaying(true)).catch(() => {});
-    }
+    };
+
+    loadSource();
 
     // Connect Web Audio API graph
     audioEngine.attachMediaElement(video);
@@ -388,6 +406,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     setLoopPointB(null);
 
     return () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -683,7 +702,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
               ▲
             </div>
             <span className="text-sm font-bold tracking-tight text-white hidden sm:inline">
-              VLC <span className="text-orange-400 font-normal">Obsidian</span>
+              Lumin <span className="text-orange-400 font-normal">Player</span>
             </span>
           </div>
 

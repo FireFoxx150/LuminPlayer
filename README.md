@@ -1,4 +1,4 @@
-# VLC Obsidian Media Player
+# Lumin Player
 
 A browser-based media player with a dark interface. It plays video and audio, with a 10-band equalizer, multi-format subtitles, keyboard shortcuts, and media-key support.
 
@@ -35,7 +35,16 @@ Then open the URL that Vite prints (port 3000).
 | `bun run build`   | Produce a production build in `dist/`   |
 | `bun run preview` | Serve the production build locally      |
 | `bun run lint`    | Type-check with `tsc --noEmit`          |
+| `bun run test`    | Run unit tests with `bun test`          |
 | `bun run clean`   | Remove `dist/`                          |
+
+## Offline install (PWA)
+
+The production build is an installable PWA. It precaches the app shell (JS, CSS, fonts, icons) so the interface loads offline. Media is never cached: local files are not saved across reloads, and remote streams always load from the network. The service worker is disabled in `bun run dev`.
+
+## Fonts
+
+Plus Jakarta Sans and JetBrains Mono are bundled from `@fontsource`, so the app makes no font requests to Google.
 
 ## Project layout
 
@@ -43,11 +52,12 @@ Then open the URL that Vite prints (port 3000).
 src/
   App.tsx              Top-level state and layout
   components/          Player, playlist, modals, visualizer, subtitle overlay
-  services/            Audio engine, subtitle parser, Media Session
+  services/            Audio engine, subtitle parser, playlist navigation, Media Session
   types/media.ts       Shared types
   data/sampleMedia.ts  Sample playlist entries
+public/icons/          PWA icons (192 and 512 px)
 ```
 
 ## Status
 
-Early-stage project. No automated tests yet.
+Early-stage project. Unit tests cover the subtitle parser and next-track logic. The player UI has been smoke-tested in a browser, but there are no end-to-end tests yet.
