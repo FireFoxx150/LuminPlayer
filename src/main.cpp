@@ -1,13 +1,9 @@
-#include <clocale>
-
 #include <QApplication>
 
 #include "mainwindow.h"
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
-    // mpv parses numbers with the C locale; Qt sets the user locale at startup.
-    std::setlocale(LC_NUMERIC, "C");
     QApplication::setOrganizationName("Lumin");
     QApplication::setApplicationName("Lumin Player");
 

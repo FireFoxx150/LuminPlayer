@@ -14,8 +14,11 @@ class QSlider;
 class QToolButton;
 class QWidget;
 
+class TestMainWindow;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
+    friend class TestMainWindow; // tests read the player state
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 

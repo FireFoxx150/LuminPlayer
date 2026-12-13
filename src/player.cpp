@@ -1,5 +1,7 @@
 #include "player.h"
 
+#include <clocale>
+
 #include <mpv/client.h>
 
 #include <QByteArray>
@@ -15,6 +17,8 @@ Player::~Player() {
 }
 
 bool Player::attach(qulonglong windowId) {
+    // mpv parses numbers with the C locale; Qt sets the user locale at startup.
+    std::setlocale(LC_NUMERIC, "C");
     mpv_ = mpv_create();
     if (!mpv_)
         return false;
