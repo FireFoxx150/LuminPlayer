@@ -189,6 +189,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.player_.paused() != paused, 3000);
     }
 
+    void themeMenuRestylesAndIsRemembered() {
+        QSettings settings;
+        const QVariant before = settings.value("theme");
+        MainWindow w;
+        w.show();
+        QAction *paper = nullptr;
+        for (QAction *a : w.findChildren<QAction *>())
+            if (a->text() == "Paper Frame")
+                paper = a;
+        QVERIFY(paper);
+        paper->trigger();
+        QVERIFY(paper->isChecked());
+        QVERIFY(qApp->styleSheet().contains("#f0ece2")); // Paper Frame window colour
+        QCOMPARE(QSettings().value("theme").toString(), QString("Paper Frame"));
+
+        w.applyTheme(0); // back to Onyx Cinema before restoring the saved value
+        before.isValid() ? settings.setValue("theme", before) : settings.remove("theme");
+    }
+
     void bufferedAheadIsReported() {
         MainWindow w;
         w.show();

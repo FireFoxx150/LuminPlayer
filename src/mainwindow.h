@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include <QColor>
 #include <QMainWindow>
 #include <QPoint>
 #include <QStringList>
@@ -21,6 +22,7 @@ class QWidget;
 
 class TestMainWindow;
 class BufferBar;
+class QActionGroup;
 class QAction;
 class MprisService;
 
@@ -56,6 +58,7 @@ private:
     void updatePlayButton(bool paused);
     void updateTime(double position);
     void updateVolumeButton();
+    void applyTheme(int index);
     void updateList();
     void updateMpris();
     void probeNextLength();
@@ -86,6 +89,8 @@ private:
     QTimer *pointerTimer_ = nullptr; // watches the pointer, since mpv's child window hides mouse events
     QTimer *volumeHideTimer_ = nullptr;
     QAction *loopAction_ = nullptr; // Playback > Loop File
+    QActionGroup *themeGroup_ = nullptr; // View > Theme
+    QColor iconInk_{232, 232, 232};
     BufferBar *buffer_ = nullptr;   // buffered range, drawn over the seek track
     double bufferedAhead_ = 0;      // seconds loaded past the playhead
     QPoint lastCursor_;

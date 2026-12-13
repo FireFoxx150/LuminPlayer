@@ -5,12 +5,11 @@
 #include <QPolygonF>
 
 namespace {
-const QColor kInk(232, 232, 232);
 constexpr int kPixels = 48; // drawn on a 24-unit grid at 2x
 
-void drawGlyph(QPainter &p, Glyph glyph) {
+void drawGlyph(QPainter &p, Glyph glyph, const QColor &ink) {
     p.setPen(Qt::NoPen);
-    p.setBrush(kInk);
+    p.setBrush(ink);
     switch (glyph) {
     case Glyph::Play:
         p.drawPolygon(QPolygonF() << QPointF(7, 5) << QPointF(19, 12) << QPointF(7, 19));
@@ -37,7 +36,7 @@ void drawGlyph(QPainter &p, Glyph glyph) {
         break;
     }
 
-    QPen stroke(kInk, 1.8, Qt::SolidLine, Qt::RoundCap);
+    QPen stroke(ink, 1.8, Qt::SolidLine, Qt::RoundCap);
     if (glyph == Glyph::Volume) {
         p.setPen(stroke);
         p.setBrush(Qt::NoBrush);
@@ -51,13 +50,13 @@ void drawGlyph(QPainter &p, Glyph glyph) {
 }
 } // namespace
 
-QIcon glyphIcon(Glyph glyph) {
+QIcon glyphIcon(Glyph glyph, QColor ink) {
     QPixmap pixmap(kPixels, kPixels);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.scale(2, 2);
-    drawGlyph(painter, glyph);
+    drawGlyph(painter, glyph, ink);
     painter.end();
     return QIcon(pixmap);
 }

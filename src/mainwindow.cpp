@@ -36,6 +36,10 @@
 
 #include "icons.h"
 #include "mpris.h"
+#include "theme.h"
+#include <QActionGroup>
+#include <QApplication>
+#include <iterator>
 #include "resume.h"
 #include "theme.h"
 
@@ -80,6 +84,10 @@ public:
     explicit BufferBar(QWidget *parent) : QWidget(parent) {
         setAttribute(Qt::WA_TransparentForMouseEvents);
     }
+    void setColor(const QColor &color) {
+        color_ = color;
+        update();
+    }
     void setRange(double start, double end) {
         start_ = start;
         end_ = end;
@@ -90,7 +98,7 @@ protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x55, 0x55, 0x55));
+        p.setBrush(color_);
         const qreal inset = 6; // the slider's handle keeps the track this far from each edge
         const qreal span = width() - 2 * inset;
         const qreal y = height() / 2.0 - 2;
@@ -98,9 +106,18 @@ protected:
     }
 
 private:
+    QColor color_{0x55, 0x55, 0x55};
     double start_ = 0;
     double end_ = 0;
 };
+
+// Index of the named theme, or the default (Onyx Cinema) when the name is unknown.
+int themeIndexNamed(const QString &name) {
+    for (int i = 0; i < static_cast<int>(std::size(kThemes)); ++i)
+        if (name == kThemes[i].name)
+            return i;
+    return 0;
+}
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("Lumin Player");
@@ -180,7 +197,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     volumeLevel_ = settings.value("volume", 100).toInt();
     volume_->setValue(volumeLevel_);
     restoreGeometry(settings.value("geometry").toByteArray());
-    updateVolumeButton();
+    applyTheme(themeIndexNamed(settings.value("theme").toString()));
     showControls();
 }
 
@@ -195,6 +212,7 @@ void MainWindow::buildControls() {
     auto makeButton = [this](Glyph glyph, const QString &tip) {
         auto *button = new QToolButton(controlBar_);
         button->setIcon(glyphIcon(glyph));
+        button->setProperty("glyph", static_cast<int>(glyph));
         button->setIconSize(QSize(20, 20));
         button->setToolTip(tip);
         button->setFixedSize(34, 30);
@@ -367,6 +385,15 @@ void MainWindow::buildMenus() {
     addAction(view, "Fullscreen", Qt::Key_F, [this] { toggleFullscreen(); });
     addAction(view, "Fullscreen (Alt+Enter)", QKeySequence(Qt::ALT | Qt::Key_Return), [this] { toggleFullscreen(); });
     view->addSeparator();
+    auto *themeMenu = view->addMenu("Theme");
+    themeGroup_ = new QActionGroup(themeMenu);
+    for (int i = 0; i < static_cast<int>(std::size(kThemes)); ++i) {
+        QAction *action = themeMenu->addAction(kThemes[i].name);
+        action->setCheckable(true);
+        themeGroup_->addAction(action);
+        connect(action, &QAction::triggered, this, [this, i] { applyTheme(i); });
+    }
+    view->addSeparator();
     auto *playlistToggle = dock_->toggleViewAction();
     playlistToggle->setText("Playlist");
     playlistToggle->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_7));
@@ -468,14 +495,30 @@ void MainWindow::toggleFullscreen() {
     setWindowState(windowState() ^ Qt::WindowFullScreen);
 }
 
+void MainWindow::applyTheme(int index) {
+    const Theme &theme = kThemes[index];
+    qApp->setStyleSheet(styleSheetFor(theme));
+    iconInk_ = QColor(theme.icon);
+    buffer_->setColor(QColor(theme.buffer));
+    for (QToolButton *button : controlBar_->findChildren<QToolButton *>()) {
+        const QVariant glyph = button->property("glyph");
+        if (glyph.isValid())
+            button->setIcon(glyphIcon(static_cast<Glyph>(glyph.toInt()), iconInk_));
+    }
+    updatePlayButton(player_.paused());
+    updateVolumeButton();
+    themeGroup_->actions().at(index)->setChecked(true);
+    QSettings().setValue("theme", theme.name);
+}
+
 void MainWindow::updatePlayButton(bool paused) {
-    playButton_->setIcon(glyphIcon(paused ? Glyph::Play : Glyph::Pause));
+    playButton_->setIcon(glyphIcon(paused ? Glyph::Play : Glyph::Pause, iconInk_));
     playButton_->setToolTip(paused ? "Play (Space)" : "Pause (Space)");
 }
 
 void MainWindow::updateVolumeButton() {
     const bool silent = muted_ || volume_->value() == 0;
-    volumeButton_->setIcon(glyphIcon(silent ? Glyph::Muted : Glyph::Volume));
+    volumeButton_->setIcon(glyphIcon(silent ? Glyph::Muted : Glyph::Volume, iconInk_));
     volumeButton_->setToolTip(muted_ ? "Unmute (M)"
                                      : QString("Volume %1%  ·  click to mute").arg(volume_->value()));
 }
