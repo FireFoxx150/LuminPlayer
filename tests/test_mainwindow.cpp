@@ -208,6 +208,23 @@ private slots:
         before.isValid() ? settings.setValue("theme", before) : settings.remove("theme");
     }
 
+    void controlsHaveAccessibleNames() {
+        MainWindow w;
+        w.show();
+        QCOMPARE(w.playButton_->accessibleName(), QString("Play"));
+        w.openFiles({clip()});
+        QTRY_VERIFY(w.duration_ > 0);
+        QCOMPARE(w.playButton_->accessibleName(), QString("Pause"));
+        QCOMPARE(w.volumeButton_->accessibleName(), QString("Mute"));
+        QCOMPARE(w.seek_->accessibleName(), QString("Seek"));
+        QCOMPARE(w.volume_->accessibleName(), QString("Volume"));
+        QCOMPARE(w.list_->accessibleName(), QString("Playlist"));
+        bool hasPrevious = false;
+        for (QToolButton *b : w.findChildren<QToolButton *>())
+            hasPrevious = hasPrevious || b->accessibleName() == "Previous";
+        QVERIFY(hasPrevious);
+    }
+
     void bufferedAheadIsReported() {
         MainWindow w;
         w.show();

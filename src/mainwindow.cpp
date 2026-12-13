@@ -215,6 +215,7 @@ void MainWindow::buildControls() {
         button->setProperty("glyph", static_cast<int>(glyph));
         button->setIconSize(QSize(20, 20));
         button->setToolTip(tip);
+        button->setAccessibleName(tip.section(" (", 0, 0)); // the name without the shortcut
         button->setFixedSize(34, 30);
         button->setCursor(Qt::PointingHandCursor);
         return button;
@@ -234,6 +235,7 @@ void MainWindow::buildControls() {
 
     seek_ = new QSlider(Qt::Horizontal, controlBar_);
     seek_->setObjectName("seek");
+    seek_->setAccessibleName("Seek");
     seek_->setRange(0, kSeekSteps);
     seek_->setFocusPolicy(Qt::NoFocus); // arrow keys belong to the playback shortcuts
     seek_->setMouseTracking(true);
@@ -268,6 +270,7 @@ void MainWindow::buildControls() {
     auto *popupLayout = new QVBoxLayout(volumePopup_);
     popupLayout->setContentsMargins(10, 10, 10, 10);
     volume_ = new QSlider(Qt::Vertical, volumePopup_);
+    volume_->setAccessibleName("Volume");
     volume_->setRange(0, kMaxVolume);
     volume_->setFixedHeight(130);
     volume_->setFocusPolicy(Qt::NoFocus);
@@ -313,6 +316,7 @@ void MainWindow::buildControls() {
     dock_ = new QDockWidget("Playlist", this);
     dock_->setObjectName("playlistDock");
     list_ = new QListWidget(dock_);
+    list_->setAccessibleName("Playlist");
     dock_->setWidget(list_);
     addDockWidget(Qt::RightDockWidgetArea, dock_);
     dock_->hide();
@@ -514,11 +518,13 @@ void MainWindow::applyTheme(int index) {
 void MainWindow::updatePlayButton(bool paused) {
     playButton_->setIcon(glyphIcon(paused ? Glyph::Play : Glyph::Pause, iconInk_));
     playButton_->setToolTip(paused ? "Play (Space)" : "Pause (Space)");
+    playButton_->setAccessibleName(paused ? "Play" : "Pause");
 }
 
 void MainWindow::updateVolumeButton() {
     const bool silent = muted_ || volume_->value() == 0;
     volumeButton_->setIcon(glyphIcon(silent ? Glyph::Muted : Glyph::Volume, iconInk_));
+    volumeButton_->setAccessibleName(muted_ ? "Unmute" : "Mute");
     volumeButton_->setToolTip(muted_ ? "Unmute (M)"
                                      : QString("Volume %1%  ·  click to mute").arg(volume_->value()));
 }
