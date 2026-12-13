@@ -136,7 +136,7 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">Media Playlist & Queue</h2>
-              <p className="text-[11px] text-slate-400">{playlist.length} items in playback queue</p>
+              <p className="text-xs text-slate-400">{playlist.length} items in playback queue</p>
             </div>
           </div>
 
@@ -217,7 +217,7 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
               }`}
             >
               <Repeat className="w-3.5 h-3.5" />
-              {repeatMode === 'one' && <span className="text-[9px] font-bold">1</span>}
+              {repeatMode === 'one' && <span className="text-xs font-bold">1</span>}
             </button>
           </div>
         </div>
@@ -274,7 +274,7 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-medium truncate">{item.title}</div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate">
                         <span>{item.artist || 'Unknown'}</span>
                         <span>·</span>
                         <span className="font-mono">{item.format}</span>

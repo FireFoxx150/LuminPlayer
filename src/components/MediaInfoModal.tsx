@@ -59,29 +59,29 @@ export const MediaInfoModal: React.FC<MediaInfoModalProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Title</span>
+                <span className="text-slate-400 block text-xs">Title</span>
                 <span className="text-white font-medium truncate block">{media.title}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Container Format</span>
+                <span className="text-slate-400 block text-xs">Container Format</span>
                 <span className="text-orange-400 font-mono font-medium">{media.format}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Artist / Creator</span>
+                <span className="text-slate-400 block text-xs">Artist / Creator</span>
                 <span className="text-slate-200">{media.artist || 'N/A'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">File Size / Source</span>
+                <span className="text-slate-400 block text-xs">File Size / Source</span>
                 <span className="text-slate-200">{media.fileSize || 'Streaming Resource'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Duration</span>
+                <span className="text-slate-400 block text-xs">Duration</span>
                 <span className="text-slate-200 font-mono">
                   {media.duration ? formatTimestamp(media.duration) : 'Live Stream'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Hardware Acceleration</span>
+                <span className="text-slate-400 block text-xs">Hardware Acceleration</span>
                 <span className="text-emerald-400 flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3" /> Enabled (GPU/WebGL)
                 </span>
@@ -98,19 +98,19 @@ export const MediaInfoModal: React.FC<MediaInfoModalProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Video Codec</span>
+                  <span className="text-slate-400 block text-xs">Video Codec</span>
                   <span className="text-slate-200 font-mono">{media.codec || 'H.264 / MPEG-4 AVC'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Video Dimensions</span>
+                  <span className="text-slate-400 block text-xs">Video Dimensions</span>
                   <span className="text-slate-200 font-mono">{actualResolution}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Color Space</span>
+                  <span className="text-slate-400 block text-xs">Color Space</span>
                   <span className="text-slate-200 font-mono">ITU-R BT.709 / sRGB</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Frame Rate</span>
+                  <span className="text-slate-400 block text-xs">Frame Rate</span>
                   <span className="text-slate-200 font-mono">24.00 - 60.00 fps</span>
                 </div>
               </div>
@@ -125,21 +125,21 @@ export const MediaInfoModal: React.FC<MediaInfoModalProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Audio Codec</span>
+                <span className="text-slate-400 block text-xs">Audio Codec</span>
                 <span className="text-slate-200 font-mono">
                   {media.codec?.split('/')[1]?.trim() || (media.format === 'FLAC' ? 'FLAC Lossless' : 'AAC-LC / MP3')}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Channels</span>
+                <span className="text-slate-400 block text-xs">Channels</span>
                 <span className="text-slate-200 font-mono">{media.audioChannels || 'Stereo (2.0 channels)'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Sample Rate</span>
+                <span className="text-slate-400 block text-xs">Sample Rate</span>
                 <span className="text-slate-200 font-mono">{media.sampleRate || '48,000 Hz'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">DSP Processing</span>
+                <span className="text-slate-400 block text-xs">DSP Processing</span>
                 <span className="text-slate-200 font-mono">Web Audio 32-bit Float</span>
               </div>
             </div>
@@ -151,7 +151,7 @@ export const MediaInfoModal: React.FC<MediaInfoModalProps> = ({
               <Cpu className="w-3.5 h-3.5" />
               VLC Universal Format Support
             </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
+            <p className="text-slate-300 text-xs leading-relaxed">
               Plays <strong>MP4, MKV, WebM, AVI, MOV, FLV, TS, MP3, FLAC, WAV, AAC, OGG, OPUS</strong> and <strong>HLS (.m3u8)</strong> live adaptive streams using native browser decoders and Web Audio DSP. Subtitles supported in <strong>SRT, WebVTT, ASS/SSA,</strong> and <strong>LRC</strong> formats.
             </p>
           </div>

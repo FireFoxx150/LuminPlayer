@@ -114,7 +114,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             isPlaying={isPlaying}
             className="opacity-70"
           />
-          <div className="absolute top-2 right-4 text-[10px] uppercase font-mono text-slate-400/80 tracking-wider">
+          <div className="absolute top-2 right-4 text-xs uppercase font-mono text-slate-400/80 tracking-wider">
             Realtime 60fps Audio Analysis
           </div>
         </div>
@@ -160,7 +160,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <div className="flex items-end justify-between gap-2 h-56 pt-2 pb-1">
               {/* Pre-amp Overdrive Slider */}
               <div className="flex flex-col items-center h-full justify-between pr-3 border-r border-slate-800">
-                <span className="text-[11px] font-mono text-orange-400 font-semibold">
+                <span className="text-xs font-mono text-orange-400 font-semibold">
                   {Math.round(audioSettings.preamp * 100)}%
                 </span>
                 <div className="relative flex-1 flex items-center justify-center my-2">
@@ -176,8 +176,8 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   />
                 </div>
                 <div className="flex flex-col items-center">
-                  <span className="text-[10px] font-bold text-orange-400 tracking-tight">PREAMP</span>
-                  <span className="text-[9px] text-slate-400 font-mono">Overdrive</span>
+                  <span className="text-xs font-bold text-orange-400 tracking-tight">PREAMP</span>
+                  <span className="text-xs text-slate-400 font-mono">Overdrive</span>
                 </div>
               </div>
 
@@ -189,7 +189,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
 
                 return (
                   <div key={freq} className="flex-1 flex flex-col items-center h-full justify-between">
-                    <span className="text-[10px] font-mono tabular-nums text-slate-300">
+                    <span className="text-xs font-mono tabular-nums text-slate-300">
                       {formattedGain}
                     </span>
                     <div className="relative flex-1 flex items-center justify-center my-2">
@@ -205,14 +205,14 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                       />
                     </div>
                     <div className="flex flex-col items-center">
-                      <span className="text-[10px] font-semibold text-slate-300">{freqLabel}</span>
-                      <span className="text-[8px] text-slate-400 font-mono">Hz</span>
+                      <span className="text-xs font-semibold text-slate-300">{freqLabel}</span>
+                      <span className="text-xs text-slate-400 font-mono">Hz</span>
                     </div>
                   </div>
                 );
               })}
             </div>
-            <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400 px-1 border-t border-slate-800/40 pt-2">
+            <div className="mt-2 flex items-center justify-between text-xs text-slate-400 px-1 border-t border-slate-800/40 pt-2">
               <span>-12 dB (Attenuate)</span>
               <span>0 dB (Nominal)</span>
               <span>+12 dB (Boost)</span>
@@ -229,7 +229,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-semibold text-slate-200">Sub-Bass Booster</div>
-                  <div className="text-[10px] text-slate-400">+6 dB deep 80Hz shelf</div>
+                  <div className="text-xs text-slate-400">+6 dB deep 80Hz shelf</div>
                 </div>
               </div>
               <button
@@ -253,7 +253,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   <Volume2 className="w-4 h-4 text-slate-400" />
                   <span className="text-xs font-semibold text-slate-200">Stereo Balance</span>
                 </div>
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-xs font-mono text-slate-400">
                   {audioSettings.spatialStereo === 0
                     ? 'Center'
                     : audioSettings.spatialStereo < 0
@@ -270,7 +270,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 onChange={(e) => handlePanChange(parseFloat(e.target.value))}
                 className="w-full cursor-pointer accent-orange-500"
               />
-              <div className="flex justify-between text-[9px] text-slate-400 mt-1">
+              <div className="flex justify-between text-xs text-slate-400 mt-1">
                 <span>L</span>
                 <span>Center</span>
                 <span>R</span>
@@ -290,7 +290,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                   <button
                     key={m}
                     onClick={() => onUpdateAudioSettings({ visualizerMode: m })}
-                    className={`flex-1 py-1 text-[11px] font-medium rounded capitalize transition-colors ${
+                    className={`flex-1 py-1 text-xs font-medium rounded capitalize transition-colors ${
                       audioSettings.visualizerMode === m
                         ? 'bg-orange-500 text-white'
                         : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800'

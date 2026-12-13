@@ -71,20 +71,20 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
           {isCapturing ? (
             <span className="text-orange-300 animate-pulse">Press a key (Esc cancels)</span>
           ) : (
-            <kbd className="px-2.5 py-1 bg-[#161c2d] border border-slate-700/80 rounded font-mono text-[11px] text-orange-300 font-semibold shadow-xs whitespace-nowrap">
+            <kbd className="px-2.5 py-1 bg-[#161c2d] border border-slate-700/80 rounded font-mono text-xs text-orange-300 font-semibold shadow-xs whitespace-nowrap">
               {keys.length ? keys.map(formatKey).join('  /  ') : '—'}
             </kbd>
           )}
           <button
             onClick={() => setCapturing(isCapturing ? null : id)}
-            className="px-2 py-1 text-[11px] text-slate-300 border border-slate-700/80 rounded hover:text-white hover:bg-slate-800/60 transition-colors"
+            className="px-2 py-1 text-xs text-slate-300 border border-slate-700/80 rounded hover:text-white hover:bg-slate-800/60 transition-colors"
           >
             {isCapturing ? 'Cancel' : 'Change'}
           </button>
           {keys.length > 0 && !isCapturing && (
             <button
               onClick={() => onClearBinding(id)}
-              className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-200 transition-colors"
+              className="px-2 py-1 text-xs text-slate-500 hover:text-slate-200 transition-colors"
             >
               Clear
             </button>
@@ -131,7 +131,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
               {HARDWARE_KEYS.map((item) => (
                 <div key={item.key} className="flex items-center justify-between p-2.5 text-xs">
                   <span className="text-slate-300 flex-1">{item.desc}</span>
-                  <kbd className="px-2.5 py-1 bg-[#161c2d] border border-slate-700/80 rounded font-mono text-[11px] text-orange-300 font-semibold shadow-xs whitespace-nowrap ml-3">
+                  <kbd className="px-2.5 py-1 bg-[#161c2d] border border-slate-700/80 rounded font-mono text-xs text-orange-300 font-semibold shadow-xs whitespace-nowrap ml-3">
                     {item.key}
                   </kbd>
                 </div>

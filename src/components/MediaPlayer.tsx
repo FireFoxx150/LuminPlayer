@@ -892,7 +892,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
             <h1 className="text-sm font-medium text-slate-100 truncate max-w-xs sm:max-w-md lg:max-w-xl">
               {currentTrack?.title || 'No Media Loaded'}
             </h1>
-            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+            <div className="flex items-center gap-2 text-xs text-slate-400">
               <span className="font-mono text-orange-400/90">{currentTrack?.format || 'VLC ENGINE'}</span>
               <span>·</span>
               <span>{currentTrack?.artist || 'Ready'}</span>
@@ -1014,7 +1014,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
 
         {/* OSD (On Screen Display) Flash Banner */}
         {showStats && (
-          <div className="absolute top-3 left-3 z-20 pointer-events-none bg-black/75 rounded-lg px-3 py-2 font-mono text-[11px] leading-relaxed text-slate-200 space-y-0.5">
+          <div className="absolute top-3 left-3 z-20 pointer-events-none bg-black/75 rounded-lg px-3 py-2 font-mono text-xs leading-relaxed text-slate-200 space-y-0.5">
             <div className="text-orange-400 font-semibold mb-1">Playback statistics</div>
             <div>Source: {currentTrack?.format || '-'} ({currentTrack?.type || '-'})</div>
             <div>Resolution: {statsSnapshot?.resolution ?? '-'}</div>
@@ -1132,7 +1132,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
           {/* Hover Time Tooltip */}
           {scrubHoverTime !== null && (
             <div
-              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-mono text-white pointer-events-none shadow-lg tabular-nums"
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-xs font-mono text-white pointer-events-none shadow-lg tabular-nums"
               style={{ left: `${scrubHoverPercent}%` }}
             >
               {formatTimestamp(scrubHoverTime)}
@@ -1230,7 +1230,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
               </div>
 
               <span
-                className={`text-[10px] font-mono tabular-nums w-8 hidden sm:inline ${
+                className={`text-xs font-mono tabular-nums w-8 hidden sm:inline ${
                   volume > 1.0 ? 'text-orange-400 font-bold' : 'text-slate-400'
                 }`}
               >
@@ -1292,7 +1292,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
               }`}
             >
               <span>A-B</span>
-              {loopPointA !== null && !loopPointB && <span className="text-[9px] animate-pulse">·</span>}
+              {loopPointA !== null && !loopPointB && <span className="text-xs animate-pulse">·</span>}
             </button>
 
             {/* Subtitles Button */}

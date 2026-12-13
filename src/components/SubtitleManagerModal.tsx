@@ -210,13 +210,13 @@ export const SubtitleManagerModal: React.FC<SubtitleManagerModalProps> = ({
                           </div>
                           <div>
                             <div className="text-xs font-medium">{t.label}</div>
-                            <div className="text-[11px] text-slate-400 font-mono">
+                            <div className="text-xs text-slate-400 font-mono">
                               {t.cues.length} cues · {t.language}
                             </div>
                           </div>
                         </div>
                         {t.isCustom && (
-                          <span className="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded">
+                          <span className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded">
                             Uploaded
                           </span>
                         )}
@@ -441,7 +441,7 @@ export const SubtitleManagerModal: React.FC<SubtitleManagerModalProps> = ({
               <div className="flex items-center justify-between p-3.5 bg-slate-900/40 rounded-xl border border-slate-800/60">
                 <div>
                   <div className="text-xs font-semibold text-slate-200">High Contrast Outline & Drop Shadow</div>
-                  <div className="text-[11px] text-slate-400">Guarantees legibility on bright backgrounds</div>
+                  <div className="text-xs text-slate-400">Guarantees legibility on bright backgrounds</div>
                 </div>
                 <button
                   onClick={() => onUpdateSettings({ hasOutline: !settings.hasOutline })}
@@ -514,7 +514,7 @@ export const SubtitleManagerModal: React.FC<SubtitleManagerModalProps> = ({
                         }`}
                       >
                         <p className="text-xs leading-relaxed flex-1">{cue.text}</p>
-                        <span className="text-[11px] font-mono text-orange-400/90 whitespace-nowrap tabular-nums">
+                        <span className="text-xs font-mono text-orange-400/90 whitespace-nowrap tabular-nums">
                           {formatTimestamp(cue.start)}
                         </span>
                       </div>
