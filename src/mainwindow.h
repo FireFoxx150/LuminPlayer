@@ -22,6 +22,7 @@ class QWidget;
 class TestMainWindow;
 class BufferBar;
 class QAction;
+class MprisService;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -56,6 +57,7 @@ private:
     void updateTime(double position);
     void updateVolumeButton();
     void updateList();
+    void updateMpris();
     void probeNextLength();
     void updateBuffer();
     void showControls();
@@ -91,6 +93,8 @@ private:
     QStringList playlist_;
     QVector<double> lengths_; // seconds per track, 0 until the track has been opened
     int current_ = -1;
+    bool stopped_ = true;      // true after Stop, until a file is opened
+    MprisService *mpris_ = nullptr;
     std::optional<double> pendingResume_;
     double duration_ = 0;
     bool seekDragging_ = false;

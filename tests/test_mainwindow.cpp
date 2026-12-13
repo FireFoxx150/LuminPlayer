@@ -2,6 +2,8 @@
 #include <QtTest>
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusInterface>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QListWidget>
@@ -171,6 +173,20 @@ private slots:
         const bool paused = w.player_.paused();
         actionFor(w, Qt::Key_MediaTogglePlayPause)->trigger();
         QTRY_VERIFY(w.player_.paused() != paused);
+    }
+
+    void mprisPlayPauseControlsThePlayer() {
+        MainWindow w;
+        w.show();
+        w.openFiles({clip()});
+        QTRY_VERIFY(w.duration_ > 0);
+        QDBusInterface iface("org.mpris.MediaPlayer2.lumin_player_native", "/org/mpris/MediaPlayer2",
+                             "org.mpris.MediaPlayer2.Player", QDBusConnection::sessionBus());
+        if (!iface.isValid())
+            QSKIP("no session bus, so MPRIS is not available here");
+        const bool paused = w.player_.paused();
+        iface.asyncCall("PlayPause"); // async: the reply is handled by this same event loop
+        QTRY_VERIFY_WITH_TIMEOUT(w.player_.paused() != paused, 3000);
     }
 
     void bufferedAheadIsReported() {

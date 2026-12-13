@@ -35,6 +35,7 @@
 #include <cmath>
 
 #include "icons.h"
+#include "mpris.h"
 #include "resume.h"
 #include "theme.h"
 
@@ -133,6 +134,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
     connect(&player_, &Player::pausedChanged, this, [this](bool paused) {
         updatePlayButton(paused);
+        updateMpris();
         if (paused) {
             rememberCurrent();
             showControls();
@@ -147,6 +149,31 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             Resume::remember(playlist_.value(current_), 0, 0); // finished: forget the place
             nextTrack();
         }
+    });
+
+    mpris_ = new MprisService(this);
+    connect(mpris_, &MprisService::command, this, [this](const QString &name) {
+        if (name == "play-pause")
+            togglePause();
+        else if (name == "play")
+            player_.setPaused(false);
+        else if (name == "pause")
+            player_.setPaused(true);
+        else if (name == "stop")
+            stopPlayback();
+        else if (name == "next")
+            nextTrack();
+        else if (name == "previous")
+            previousTrack();
+        else if (name == "raise") {
+            show();
+            raise();
+            activateWindow();
+        } else if (name == "quit")
+            close();
+    });
+    connect(mpris_, &MprisService::volumeRequested, this, [this](double fraction) {
+        volume_->setValue(qRound(fraction * 100));
     });
 
     QSettings settings;
@@ -232,6 +259,7 @@ void MainWindow::buildControls() {
         player_.setVolume(v);
         QSettings().setValue("volume", v);
         updateVolumeButton();
+        updateMpris();
     });
     volumePopup_->setFixedSize(60, 150); // matches the Figma volume popup
     volumePopup_->hide();
@@ -374,7 +402,9 @@ void MainWindow::playIndex(int index) {
     setWindowTitle(QFileInfo(path).fileName() + " — Lumin Player");
     bufferedAhead_ = 0;
     updateBuffer();
+    stopped_ = false;
     updateList();
+    updateMpris();
     showControls();
 }
 
@@ -404,6 +434,8 @@ void MainWindow::togglePause() {
 void MainWindow::stopPlayback() {
     rememberCurrent();
     player_.stop();
+    stopped_ = true;
+    updateMpris();
 }
 
 void MainWindow::nextTrack() {
@@ -583,4 +615,16 @@ void MainWindow::updateBuffer() {
     const double start = qBound(0.0, player_.position() / duration_, 1.0);
     const double end = qBound(start, (player_.position() + bufferedAhead_) / duration_, 1.0);
     buffer_->setRange(start, end);
+}
+
+void MainWindow::updateMpris() {
+    if (!mpris_)
+        return;
+    QString status = "Stopped";
+    QString title;
+    if (!stopped_ && current_ >= 0 && current_ < playlist_.size()) {
+        title = QFileInfo(playlist_.at(current_)).fileName();
+        status = player_.paused() ? "Paused" : "Playing";
+    }
+    mpris_->update(status, title, volume_->value() / 100.0, current_ + 1 < playlist_.size(), current_ > 0);
 }
