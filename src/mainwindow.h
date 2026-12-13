@@ -20,6 +20,7 @@ class QToolButton;
 class QWidget;
 
 class TestMainWindow;
+class BufferBar;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -54,12 +55,14 @@ private:
     void updateTime(double position);
     void updateVolumeButton();
     void updateList();
+    void probeNextLength();
+    void updateBuffer();
     void showControls();
     void hideControls();
     void pollPointer();
     void showVolumePopup();
     void scheduleVolumeHide();
-    void showSeekTooltip();
+    void showSeekTooltip(const QPoint &local);
     bool pointerOverControls() const;
     static QString formatTime(double seconds);
 
@@ -79,6 +82,8 @@ private:
     QTimer *idleTimer_ = nullptr;   // hides the controls after a pause in movement
     QTimer *pointerTimer_ = nullptr; // watches the pointer, since mpv's child window hides mouse events
     QTimer *volumeHideTimer_ = nullptr;
+    BufferBar *buffer_ = nullptr;   // buffered range, drawn over the seek track
+    double bufferedAhead_ = 0;      // seconds loaded past the playhead
     QPoint lastCursor_;
 
     QStringList playlist_;

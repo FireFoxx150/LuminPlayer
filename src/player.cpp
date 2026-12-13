@@ -40,6 +40,7 @@ bool Player::attach(qulonglong windowId) {
     mpv_observe_property(mpv_, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv_, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv_, 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv_, 0, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
 
     // mpv calls this from its own thread; hop to the Qt thread before reading events.
     mpv_set_wakeup_callback(mpv_, [](void *ctx) {
@@ -117,6 +118,8 @@ void Player::handleEvents() {
             } else if (name == "duration" && p->format == MPV_FORMAT_DOUBLE && p->data) {
                 duration_ = *static_cast<double *>(p->data);
                 emit durationChanged(duration_);
+            } else if (name == "demuxer-cache-time" && p->format == MPV_FORMAT_DOUBLE && p->data) {
+                emit bufferedChanged(*static_cast<double *>(p->data));
             } else if (name == "pause" && p->format == MPV_FORMAT_FLAG && p->data) {
                 paused_ = *static_cast<int *>(p->data) != 0;
                 emit pausedChanged(paused_);
@@ -126,4 +129,36 @@ void Player::handleEvents() {
             emit fileEnded(e->reason == MPV_END_FILE_REASON_EOF);
         }
     }
+}
+
+double Player::probeDuration(const QString &path) {
+    std::setlocale(LC_NUMERIC, "C");
+    mpv_handle *probe = mpv_create();
+    if (!probe)
+        return 0;
+    // No video or audio output: this only opens the file and reads its length.
+    mpv_set_option_string(probe, "vo", "null");
+    mpv_set_option_string(probe, "ao", "null");
+    mpv_set_option_string(probe, "pause", "yes");
+    mpv_set_option_string(probe, "terminal", "no");
+    mpv_set_option_string(probe, "msg-level", "all=no");
+
+    double seconds = 0;
+    if (mpv_initialize(probe) >= 0) {
+        const QByteArray file = path.toUtf8();
+        const char *args[] = {"loadfile", file.constData(), nullptr};
+        mpv_command(probe, args);
+        // Wait up to about two seconds for the file to open.
+        for (int i = 0; i < 20; ++i) {
+            mpv_event *ev = mpv_wait_event(probe, 0.1);
+            if (ev->event_id == MPV_EVENT_FILE_LOADED) {
+                mpv_get_property(probe, "duration", MPV_FORMAT_DOUBLE, &seconds);
+                break;
+            }
+            if (ev->event_id == MPV_EVENT_END_FILE)
+                break;
+        }
+    }
+    mpv_terminate_destroy(probe);
+    return seconds;
 }

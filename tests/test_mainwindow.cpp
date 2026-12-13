@@ -1,7 +1,12 @@
 // GUI tests: drive the real window with key presses. Needs an X11 display, like Reelplay's tests.
 #include <QtTest>
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QMouseEvent>
 #include <QListWidget>
+#include <QToolButton>
+#include <QToolTip>
 
 #include "mainwindow.h"
 
@@ -70,6 +75,47 @@ private slots:
         QTest::keyClick(&w, Qt::Key_M);
         QTest::keyClick(&w, Qt::Key_M);
         QVERIFY(true); // reaching here without a crash is the check; mute state is in mpv
+    }
+
+    void volumePopupOpensOnHover() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(w.volumeButton_, &enter);
+        QVERIFY(w.volumePopup_->isVisible());
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(w.volumeButton_, &leave);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.volumePopup_->isVisible(), 2000);
+    }
+
+    void seekTooltipShowsTimeUnderPointer() {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        w.openFiles({clip()});
+        QTRY_VERIFY(w.duration_ > 0);
+        const QPoint mid(w.seek_->width() / 2, w.seek_->height() / 2);
+        QMouseEvent move(QEvent::MouseMove, QPointF(mid), QPointF(w.seek_->mapToGlobal(mid)),
+                         Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(w.seek_, &move);
+        QTRY_VERIFY_WITH_TIMEOUT(QToolTip::isVisible(), 2000);
+    }
+
+    void playlistShowsLengthForEveryTrack() {
+        MainWindow w;
+        w.show();
+        w.openFiles({clip(), clip()});
+        // The second track is never played here, so its length must come from the probe.
+        QTRY_VERIFY_WITH_TIMEOUT(w.list_->item(1)->text().contains("00:20"), 8000);
+    }
+
+    void bufferedAheadIsReported() {
+        MainWindow w;
+        w.show();
+        w.openFiles({clip()});
+        QTRY_VERIFY(w.duration_ > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(w.bufferedAhead_ > 0, 5000);
     }
 };
 

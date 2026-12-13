@@ -16,7 +16,9 @@
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QMimeData>
+#include <QPainter>
 #include <QResizeEvent>
 #include <QSettings>
 #include <QSlider>
@@ -43,6 +45,34 @@ constexpr int kPointerPollMs = 200;  // how often the pointer position is checke
 constexpr int kVolumeHideMs = 300;   // grace period before the volume popup closes
 } // namespace
 
+// Draws how much of the file is loaded ahead of the playhead, over the seek track.
+class BufferBar : public QWidget {
+public:
+    explicit BufferBar(QWidget *parent) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    void setRange(double start, double end) {
+        start_ = start;
+        end_ = end;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0x55, 0x55, 0x55));
+        const qreal inset = 6; // the slider's handle keeps the track this far from each edge
+        const qreal span = width() - 2 * inset;
+        const qreal y = height() / 2.0 - 2;
+        p.drawRoundedRect(QRectF(inset + start_ * span, y, (end_ - start_) * span, 4), 2, 2);
+    }
+
+private:
+    double start_ = 0;
+    double end_ = 0;
+};
+
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("Lumin Player");
     setAcceptDrops(true);
@@ -62,6 +92,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(&player_, &Player::positionChanged, this, &MainWindow::updateTime);
     connect(&player_, &Player::durationChanged, this, [this](double d) {
         duration_ = d;
+        updateBuffer();
         if (current_ >= 0 && current_ < lengths_.size()) {
             lengths_[current_] = d;
             updateList();
@@ -78,6 +109,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             rememberCurrent();
             showControls();
         }
+    });
+    connect(&player_, &Player::bufferedChanged, this, [this](double ahead) {
+        bufferedAhead_ = ahead;
+        updateBuffer();
     });
     connect(&player_, &Player::fileEnded, this, [this](bool naturalEnd) {
         if (naturalEnd) {
@@ -130,6 +165,9 @@ void MainWindow::buildControls() {
     seek_->setFocusPolicy(Qt::NoFocus); // arrow keys belong to the playback shortcuts
     seek_->setMouseTracking(true);
     seek_->installEventFilter(this);
+    buffer_ = new BufferBar(seek_);
+    buffer_->setGeometry(seek_->rect());
+    buffer_->show();
     connect(seek_, &QSlider::sliderPressed, this, [this] { seekDragging_ = true; });
     connect(seek_, &QSlider::sliderReleased, this, [this] {
         seekDragging_ = false;
@@ -279,6 +317,7 @@ void MainWindow::openFiles(const QStringList &paths) {
         list_->addItem(QFileInfo(p).fileName());
     hint_->hide();
     playIndex(0);
+    QTimer::singleShot(0, this, [this] { probeNextLength(); });
 }
 
 void MainWindow::playIndex(int index) {
@@ -291,6 +330,8 @@ void MainWindow::playIndex(int index) {
     pendingResume_ = Resume::savedPosition(path);
     player_.open(path);
     setWindowTitle(QFileInfo(path).fileName() + " — Lumin Player");
+    bufferedAhead_ = 0;
+    updateBuffer();
     updateList();
     showControls();
 }
@@ -369,6 +410,7 @@ void MainWindow::updateTime(double position) {
     if (!seekDragging_ && duration_ > 0)
         seek_->setValue(static_cast<int>(position / duration_ * kSeekSteps));
     time_->setText(formatTime(position) + " / " + formatTime(duration_));
+    updateBuffer();
 }
 
 QString MainWindow::formatTime(double seconds) {
@@ -426,12 +468,11 @@ void MainWindow::scheduleVolumeHide() {
     volumeHideTimer_->start();
 }
 
-void MainWindow::showSeekTooltip() {
+void MainWindow::showSeekTooltip(const QPoint &local) {
     if (duration_ <= 0)
         return;
-    const int x = seek_->mapFromGlobal(QCursor::pos()).x();
-    const int value = qBound(0, QStyle::sliderValueFromPosition(0, kSeekSteps, x, seek_->width()), kSeekSteps);
-    QToolTip::showText(QCursor::pos(), formatTime(duration_ * value / kSeekSteps), seek_);
+    const int value = qBound(0, QStyle::sliderValueFromPosition(0, kSeekSteps, local.x(), seek_->width()), kSeekSteps);
+    QToolTip::showText(seek_->mapToGlobal(local), formatTime(duration_ * value / kSeekSteps), seek_);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
@@ -441,8 +482,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         else if (event->type() == QEvent::Leave)
             scheduleVolumeHide();
     } else if (watched == seek_) {
-        if (event->type() == QEvent::MouseMove)
-            showSeekTooltip();
+        if (event->type() == QEvent::Resize && buffer_)
+            buffer_->setGeometry(seek_->rect());
+        else if (event->type() == QEvent::MouseMove)
+            showSeekTooltip(static_cast<QMouseEvent *>(event)->position().toPoint());
         else if (event->type() == QEvent::Leave)
             QToolTip::hideText();
     }
@@ -473,4 +516,29 @@ void MainWindow::dropEvent(QDropEvent *event) {
         if (url.isLocalFile())
             paths << url.toLocalFile();
     openFiles(paths);
+}
+
+void MainWindow::probeNextLength() {
+    // Read the length of one track at a time, so the window stays responsive between tracks.
+    for (int i = 0; i < playlist_.size(); ++i) {
+        if (i == current_ || lengths_.at(i) != 0)
+            continue; // the playing track reports its own length; -1 marks a file that failed
+        const double seconds = Player::probeDuration(playlist_.at(i));
+        lengths_[i] = seconds > 0 ? seconds : -1;
+        updateList();
+        QTimer::singleShot(0, this, [this] { probeNextLength(); });
+        return;
+    }
+}
+
+void MainWindow::updateBuffer() {
+    if (!buffer_)
+        return;
+    if (duration_ <= 0) {
+        buffer_->setRange(0, 0);
+        return;
+    }
+    const double start = qBound(0.0, player_.position() / duration_, 1.0);
+    const double end = qBound(start, (player_.position() + bufferedAhead_) / duration_, 1.0);
+    buffer_->setRange(start, end);
 }
