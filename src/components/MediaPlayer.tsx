@@ -878,9 +878,6 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         {/* Left: Brand & Track Info */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white font-black text-sm tracking-tighter shadow-sm">
-              ▲
-            </div>
             <span className="text-sm font-bold tracking-tight text-white hidden sm:inline">
               Lumin <span className="text-orange-400 font-normal">Player</span>
             </span>
@@ -892,8 +889,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
             <h1 className="text-sm font-medium text-slate-100 truncate max-w-xs sm:max-w-md lg:max-w-xl">
               {currentTrack?.title || 'No Media Loaded'}
             </h1>
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-mono text-orange-400/90">{currentTrack?.format || 'VLC ENGINE'}</span>
+            <div className="flex items-center gap-2 text-xs text-slate-300">
+              <span className="font-mono text-slate-300">{currentTrack?.format || 'VLC ENGINE'}</span>
               <span>·</span>
               <span>{currentTrack?.artist || 'Ready'}</span>
               {currentTrack?.resolution && (
@@ -913,7 +910,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
             title="Media & Codec Information (Ctrl+I)"
             className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-medium flex items-center gap-1.5"
           >
-            <Tv className="w-4 h-4 text-sky-400" />
+            <Tv className="w-4 h-4 text-slate-400" />
             <span className="hidden md:inline">Codec Info</span>
           </button>
 
@@ -1327,7 +1324,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
                 title="Video Color & Aspect Ratio Effects"
                 className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors hidden sm:block"
               >
-                <Film className="w-4 h-4 text-sky-400" />
+                <Film className="w-4 h-4 text-slate-400" />
               </button>
             )}
 

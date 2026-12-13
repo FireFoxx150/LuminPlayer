@@ -372,9 +372,6 @@ export default function App() {
       <header className="flex items-center justify-between gap-8 px-6 py-3 border-b border-slate-800/80 bg-[#0c0e17] shrink-0 z-40">
         {/* Zone 1: Brand Wordmark */}
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-orange-600 flex items-center justify-center text-white font-black text-xs shadow-xs">
-            ▲
-          </div>
           <span className="text-base font-bold tracking-tight text-white">
             Lumin <span className="text-orange-400 font-normal">Player</span>
           </span>
@@ -386,28 +383,28 @@ export default function App() {
             onClick={() => setIsPlaylistOpen(true)}
             className="hover:text-orange-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
-            <ListMusic className="w-3.5 h-3.5 text-orange-400" />
+            <ListMusic className="w-3.5 h-3.5 text-slate-400" />
             Media Queue ({playlist.length})
           </button>
           <button
             onClick={() => setIsEqualizerOpen(true)}
             className="hover:text-orange-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
-            <Sliders className="w-3.5 h-3.5 text-orange-400" />
+            <Sliders className="w-3.5 h-3.5 text-slate-400" />
             10-Band Equalizer
           </button>
           <button
             onClick={() => setIsSubtitlesOpen(true)}
             className="hover:text-orange-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
-            <Subtitles className="w-3.5 h-3.5 text-orange-400" />
+            <Subtitles className="w-3.5 h-3.5 text-slate-400" />
             Subtitles & Sync
           </button>
           <button
             onClick={() => setIsShortcutsOpen(true)}
             className="hover:text-orange-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
-            <Keyboard className="w-3.5 h-3.5 text-orange-400" />
+            <Keyboard className="w-3.5 h-3.5 text-slate-400" />
             Media Keys & Hotkeys
           </button>
         </nav>
