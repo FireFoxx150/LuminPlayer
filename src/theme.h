@@ -28,6 +28,7 @@ QSlider::handle:vertical { background: #f4a23a; width: 12px; height: 12px; margi
 QFrame#volumePopup { background: #1c1c1c; border: 1px solid #333333; border-radius: 8px; }
 QLabel#emptyHint { color: #9a9a9a; font-size: 14px; background: transparent; }
 
+QListWidget { font-size: 13px; }
 QListWidget::item { padding: 4px 6px; }
 QListWidget::item:selected { background: #2a2a2a; color: #f4a23a; }
 )";

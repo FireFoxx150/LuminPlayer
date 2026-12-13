@@ -8,7 +8,6 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -138,12 +137,13 @@ void MainWindow::buildControls() {
             player_.seek(duration_ * seek_->value() / kSeekSteps);
     });
 
-    // Fixed-width digits, so the readout doesn't jump as the numbers change.
+    // Inter 12px, as in the Figma starter; Qt falls back to the system font if Inter isn't installed.
     time_ = new QLabel("00:00 / 00:00", controlBar_);
     time_->setObjectName("timeLabel");
-    const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    time_->setFont(mono);
-    time_->setMinimumWidth(QFontMetrics(mono).horizontalAdvance("00:00:00 / 00:00:00") + 4);
+    QFont readout("Inter");
+    readout.setPixelSize(12);
+    time_->setFont(readout);
+    time_->setMinimumWidth(QFontMetrics(readout).horizontalAdvance("00:00:00 / 00:00:00") + 4);
 
     // Volume: a button that mutes; hovering shows the level in a small popup.
     volumeButton_ = makeButton(Glyph::Volume, "Mute (M)");
@@ -158,7 +158,7 @@ void MainWindow::buildControls() {
     popupLayout->setContentsMargins(10, 10, 10, 10);
     volume_ = new QSlider(Qt::Vertical, volumePopup_);
     volume_->setRange(0, kMaxVolume);
-    volume_->setFixedHeight(110);
+    volume_->setFixedHeight(130);
     volume_->setFocusPolicy(Qt::NoFocus);
     popupLayout->addWidget(volume_, 0, Qt::AlignHCenter);
     connect(volume_, &QSlider::valueChanged, this, [this](int v) {
@@ -167,7 +167,7 @@ void MainWindow::buildControls() {
         QSettings().setValue("volume", v);
         updateVolumeButton();
     });
-    volumePopup_->adjustSize();
+    volumePopup_->setFixedSize(60, 150); // matches the Figma volume popup
     volumePopup_->hide();
 
     volumeHideTimer_ = new QTimer(this);
@@ -417,7 +417,6 @@ void MainWindow::pollPointer() {
 
 void MainWindow::showVolumePopup() {
     volumeHideTimer_->stop();
-    volumePopup_->adjustSize();
     const QPoint anchor = volumeButton_->mapToGlobal(QPoint(volumeButton_->width() / 2, 0));
     volumePopup_->move(anchor.x() - volumePopup_->width() / 2, anchor.y() - volumePopup_->height() - 4);
     volumePopup_->show();
