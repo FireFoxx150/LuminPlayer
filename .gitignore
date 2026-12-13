@@ -12,3 +12,6 @@ coverage/
 
 # Desktop packages
 release/
+
+# Impeccable design hook runtime cache
+.impeccable/hook.cache.json
