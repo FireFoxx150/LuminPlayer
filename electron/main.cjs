@@ -1,0 +1,100 @@
+// Desktop shell: opens the built player in its own window.
+const { app, BrowserWindow, Menu, shell } = require('electron');
+const path = require('node:path');
+
+
+// Menu bar entries. Each click sends its id to the player, which opens the matching panel or runs the action.
+const COMMAND = (id) => ({ click: (_item, win) => win?.webContents.send('menu-command', id) });
+
+function buildMenu() {
+  const template = [
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Open Media File…', accelerator: 'CmdOrCtrl+O', ...COMMAND('open') },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Playback',
+      submenu: [
+        { label: 'Play / Pause', ...COMMAND('play') },
+        { label: 'Previous Track', ...COMMAND('prev') },
+        { label: 'Next Track', ...COMMAND('next') },
+        { type: 'separator' },
+        { label: 'Playlist & Queue', ...COMMAND('playlist') },
+      ],
+    },
+    {
+      label: 'Audio',
+      submenu: [{ label: 'Equaliser & DSP Effects', ...COMMAND('equalizer') }],
+    },
+    {
+      label: 'Video',
+      submenu: [
+        { label: 'Video Effects & Geometry', ...COMMAND('videoEffects') },
+        { label: 'Toggle Fullscreen', ...COMMAND('fullscreen') },
+        { type: 'separator' },
+        { label: 'Take Screenshot', ...COMMAND('screenshot') },
+        { label: 'Screenshot Series (5 frames)', ...COMMAND('snapshotSeries') },
+      ],
+    },
+    {
+      label: 'Subtitles',
+      submenu: [{ label: 'Subtitles & Sync', ...COMMAND('subtitles') }],
+    },
+    {
+      label: 'Settings',
+      submenu: [
+        { label: 'Keyboard Shortcuts…', ...COMMAND('shortcuts') },
+        { label: 'Media Info', ...COMMAND('mediaInfo') },
+        { label: 'Playback Statistics', ...COMMAND('stats') },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 700,
+    minWidth: 480,
+    minHeight: 360,
+    title: 'Lumin Player',
+    backgroundColor: '#08090e',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  const indexFile = path.join(app.getAppPath(), 'dist', 'index.html');
+  win.loadFile(indexFile);
+
+  // Dropping a file onto the window must not navigate the window away from the player.
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file:')) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+app.whenReady().then(() => {
+  buildMenu();
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
