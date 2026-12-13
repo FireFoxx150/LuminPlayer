@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QCollator>
+#include <QDir>
 #include <QCloseEvent>
 #include <QCursor>
 #include <QDockWidget>
@@ -29,6 +31,7 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 #include "icons.h"
@@ -43,6 +46,31 @@ constexpr int kMaxVolume = 130;
 constexpr int kIdleHideMs = 2500;    // controls hide this long after the pointer stops
 constexpr int kPointerPollMs = 200;  // how often the pointer position is checked
 constexpr int kVolumeHideMs = 300;   // grace period before the volume popup closes
+const QStringList kMediaSuffixes{"mp4", "mkv", "webm", "avi", "mov", "mp3", "flac", "wav", "ogg", "m4a", "opus"};
+
+// Media files in the same folder as `file`, in natural name order. `start` gets the index of `file`.
+QStringList folderMedia(const QString &file, int *start) {
+    const QFileInfo opened(file);
+    QStringList names;
+    for (const QFileInfo &fi : QDir(opened.absolutePath()).entryInfoList(QDir::Files | QDir::Readable))
+        if (kMediaSuffixes.contains(fi.suffix(), Qt::CaseInsensitive))
+            names << fi.absoluteFilePath();
+
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(names.begin(), names.end(), [&collator](const QString &a, const QString &b) {
+        return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName()) < 0;
+    });
+
+    const int index = names.indexOf(opened.absoluteFilePath());
+    if (index < 0) {
+        *start = 0;
+        return {file};
+    }
+    *start = index;
+    return names;
+}
 } // namespace
 
 // Draws how much of the file is loaded ahead of the playhead, over the seek track.
@@ -282,21 +310,32 @@ void MainWindow::buildMenus() {
         QObject::connect(a, &QAction::triggered, slot);
         return a;
     };
-    addAction(playback, "Play / Pause", Qt::Key_Space, [this] { togglePause(); });
-    addAction(playback, "Stop", Qt::Key_Period, [this] { stopPlayback(); });
+    // Each action also answers the keyboard's own media keys, where it has one.
+    addAction(playback, "Play / Pause", Qt::Key_Space, [this] { togglePause(); })->setShortcuts(
+        {Qt::Key_Space, Qt::Key_MediaTogglePlayPause, Qt::Key_MediaPlay, Qt::Key_MediaPause});
+    addAction(playback, "Stop", Qt::Key_Period, [this] { stopPlayback(); })->setShortcuts(
+        {Qt::Key_Period, Qt::Key_MediaStop});
     playback->addSeparator();
-    addAction(playback, "Previous Track", Qt::Key_PageUp, [this] { previousTrack(); });
-    addAction(playback, "Next Track", Qt::Key_PageDown, [this] { nextTrack(); });
+    addAction(playback, "Previous Track", Qt::Key_PageUp, [this] { previousTrack(); })->setShortcuts(
+        {Qt::Key_PageUp, Qt::Key_MediaPrevious});
+    addAction(playback, "Next Track", Qt::Key_PageDown, [this] { nextTrack(); })->setShortcuts(
+        {Qt::Key_PageDown, Qt::Key_MediaNext});
     playback->addSeparator();
     addAction(playback, "Back 5 seconds", Qt::Key_Left, [this] { seekBy(-kShortSeek); });
     addAction(playback, "Forward 5 seconds", Qt::Key_Right, [this] { seekBy(kShortSeek); });
     addAction(playback, "Back 30 seconds", QKeySequence(Qt::SHIFT | Qt::Key_Left), [this] { seekBy(-kLongSeek); });
     addAction(playback, "Forward 30 seconds", QKeySequence(Qt::SHIFT | Qt::Key_Right), [this] { seekBy(kLongSeek); });
+    playback->addSeparator();
+    loopAction_ = playback->addAction("Loop File");
+    loopAction_->setCheckable(true);
+    loopAction_->setShortcut(Qt::Key_L);
+    loopAction_->setShortcutContext(Qt::WindowShortcut);
+    connect(loopAction_, &QAction::toggled, this, [this](bool on) { player_.setLoop(on); });
 
     auto *view = menuBar()->addMenu("&View");
-    addAction(view, "Volume Up", Qt::Key_Up, [this] { adjustVolume(5); });
-    addAction(view, "Volume Down", Qt::Key_Down, [this] { adjustVolume(-5); });
-    addAction(view, "Mute", Qt::Key_M, [this] { toggleMute(); });
+    addAction(view, "Volume Up", Qt::Key_Up, [this] { adjustVolume(5); })->setShortcuts({Qt::Key_Up, Qt::Key_VolumeUp});
+    addAction(view, "Volume Down", Qt::Key_Down, [this] { adjustVolume(-5); })->setShortcuts({Qt::Key_Down, Qt::Key_VolumeDown});
+    addAction(view, "Mute", Qt::Key_M, [this] { toggleMute(); })->setShortcuts({Qt::Key_M, Qt::Key_VolumeMute});
     addAction(view, "Fullscreen", Qt::Key_F, [this] { toggleFullscreen(); });
     addAction(view, "Fullscreen (Alt+Enter)", QKeySequence(Qt::ALT | Qt::Key_Return), [this] { toggleFullscreen(); });
     view->addSeparator();
@@ -309,14 +348,17 @@ void MainWindow::buildMenus() {
 void MainWindow::openFiles(const QStringList &paths) {
     if (paths.isEmpty())
         return;
+    // One file opened on its own: queue the rest of its folder, in name order, and start at that file.
+    int start = 0;
+    const QStringList list = paths.size() == 1 ? folderMedia(paths.first(), &start) : paths;
     rememberCurrent();
-    playlist_ = paths;
-    lengths_ = QVector<double>(paths.size(), 0.0);
+    playlist_ = list;
+    lengths_ = QVector<double>(list.size(), 0.0);
     list_->clear();
-    for (const QString &p : paths)
+    for (const QString &p : list)
         list_->addItem(QFileInfo(p).fileName());
     hint_->hide();
-    playIndex(0);
+    playIndex(start);
     QTimer::singleShot(0, this, [this] { probeNextLength(); });
 }
 

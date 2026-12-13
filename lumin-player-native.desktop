@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lumin Player (Native)
+Comment=Media player built on libmpv
+Exec=lumin-player-native %F
+Terminal=false
+Categories=AudioVideo;Player;Video;
+MimeType=video/mp4;video/x-matroska;video/webm;audio/mpeg;audio/flac;audio/ogg;

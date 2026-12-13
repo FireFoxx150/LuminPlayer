@@ -21,6 +21,7 @@ class QWidget;
 
 class TestMainWindow;
 class BufferBar;
+class QAction;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -82,6 +83,7 @@ private:
     QTimer *idleTimer_ = nullptr;   // hides the controls after a pause in movement
     QTimer *pointerTimer_ = nullptr; // watches the pointer, since mpv's child window hides mouse events
     QTimer *volumeHideTimer_ = nullptr;
+    QAction *loopAction_ = nullptr; // Playback > Loop File
     BufferBar *buffer_ = nullptr;   // buffered range, drawn over the seek track
     double bufferedAhead_ = 0;      // seconds loaded past the playhead
     QPoint lastCursor_;

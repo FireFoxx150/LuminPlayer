@@ -21,6 +21,7 @@ public:
     void seekBy(double seconds);          // relative
     void setVolume(int percent);          // 0..130
     void setMuted(bool muted);
+    void setLoop(bool loop);              // repeat the current file forever
     void setFullscreen(bool fullscreen);
 
     // Length of a file in seconds, read without a window. Returns 0 if it cannot be opened.

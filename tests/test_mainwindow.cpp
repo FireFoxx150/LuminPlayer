@@ -5,6 +5,9 @@
 #include <QEvent>
 #include <QMouseEvent>
 #include <QListWidget>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QToolTip>
 
@@ -108,6 +111,66 @@ private slots:
         w.openFiles({clip(), clip()});
         // The second track is never played here, so its length must come from the probe.
         QTRY_VERIFY_WITH_TIMEOUT(w.list_->item(1)->text().contains("00:20"), 8000);
+    }
+
+    void loopKeyTogglesLoopFile() {
+        MainWindow w;
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w, 3000));
+        w.openFiles({clip()});
+        QVERIFY(!w.loopAction_->isChecked());
+        QTest::keyClick(&w, Qt::Key_L);
+        QVERIFY(w.loopAction_->isChecked());
+        QTest::keyClick(&w, Qt::Key_L);
+        QVERIFY(!w.loopAction_->isChecked());
+    }
+
+    void openingOneFilePlaysItsFolderInOrder() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const char *name : {"b10.mp4", "a.mp4", "b2.mp4"})
+            QVERIFY(QFile::copy(clip(), dir.filePath(name)));
+        QVERIFY(QFile::copy(clip(), dir.filePath("notes.txt"))); // not media: must be skipped
+
+        MainWindow w;
+        w.show();
+        w.openFiles({dir.filePath("b2.mp4")});
+        QCOMPARE(w.playlist_.size(), 3);
+        QCOMPARE(QFileInfo(w.playlist_.at(0)).fileName(), QString("a.mp4"));
+        QCOMPARE(QFileInfo(w.playlist_.at(1)).fileName(), QString("b2.mp4"));
+        QCOMPARE(QFileInfo(w.playlist_.at(2)).fileName(), QString("b10.mp4"));
+        QCOMPARE(w.current_, 1);
+    }
+
+    void mediaKeysControlPlayback() {
+        // QTest cannot send media keys, so find the action that owns each key and trigger it.
+        auto actionFor = [](MainWindow &win, Qt::Key key) -> QAction * {
+            for (QAction *a : win.findChildren<QAction *>())
+                if (a->shortcuts().contains(QKeySequence(key)))
+                    return a;
+            return nullptr;
+        };
+        MainWindow w;
+        w.show();
+        w.openFiles({clip(), clip()});
+        QTRY_VERIFY(w.duration_ > 0);
+
+        QVERIFY(actionFor(w, Qt::Key_MediaNext));
+        actionFor(w, Qt::Key_MediaNext)->trigger();
+        QCOMPARE(w.current_, 1);
+        actionFor(w, Qt::Key_MediaPrevious)->trigger();
+        QCOMPARE(w.current_, 0);
+
+        const int before = w.volume_->value();
+        actionFor(w, Qt::Key_VolumeUp)->trigger();
+        QCOMPARE(w.volume_->value(), before + 5);
+        actionFor(w, Qt::Key_VolumeDown)->trigger();
+        QCOMPARE(w.volume_->value(), before);
+
+        const bool paused = w.player_.paused();
+        actionFor(w, Qt::Key_MediaTogglePlayPause)->trigger();
+        QTRY_VERIFY(w.player_.paused() != paused);
     }
 
     void bufferedAheadIsReported() {

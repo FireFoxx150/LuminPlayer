@@ -98,6 +98,13 @@ void Player::setMuted(bool muted) {
     mpv_set_property_async(mpv_, 0, "mute", MPV_FORMAT_FLAG, &flag);
 }
 
+void Player::setLoop(bool loop) {
+    if (!mpv_)
+        return;
+    const char *value = loop ? "inf" : "no";
+    mpv_set_property_string(mpv_, "loop-file", value);
+}
+
 void Player::setFullscreen(bool fullscreen) {
     Q_UNUSED(fullscreen);
     // Window fullscreen is handled by the main window; mpv only needs the video widget resized.
