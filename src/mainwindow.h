@@ -3,14 +3,19 @@
 #include <optional>
 
 #include <QMainWindow>
+#include <QPoint>
 #include <QStringList>
+#include <QVector>
 
 #include "player.h"
 
 class QDockWidget;
+class QEvent;
+class QFrame;
 class QLabel;
 class QListWidget;
 class QSlider;
+class QTimer;
 class QToolButton;
 class QWidget;
 
@@ -29,6 +34,8 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void buildMenus();
@@ -45,19 +52,37 @@ private:
     void toggleFullscreen();
     void updatePlayButton(bool paused);
     void updateTime(double position);
-    void updateVolumeLabel();
+    void updateVolumeButton();
+    void updateList();
+    void showControls();
+    void hideControls();
+    void pollPointer();
+    void showVolumePopup();
+    void scheduleVolumeHide();
+    void showSeekTooltip();
+    bool pointerOverControls() const;
     static QString formatTime(double seconds);
 
     Player player_;
     QWidget *video_ = nullptr;
+    QWidget *controlBar_ = nullptr;
+    QLabel *hint_ = nullptr;
     QSlider *seek_ = nullptr;
     QLabel *time_ = nullptr;
-    QSlider *volume_ = nullptr;
     QToolButton *playButton_ = nullptr;
+    QToolButton *volumeButton_ = nullptr;
+    QFrame *volumePopup_ = nullptr;
+    QSlider *volume_ = nullptr;
     QListWidget *list_ = nullptr;
     QDockWidget *dock_ = nullptr;
 
+    QTimer *idleTimer_ = nullptr;   // hides the controls after a pause in movement
+    QTimer *pointerTimer_ = nullptr; // watches the pointer, since mpv's child window hides mouse events
+    QTimer *volumeHideTimer_ = nullptr;
+    QPoint lastCursor_;
+
     QStringList playlist_;
+    QVector<double> lengths_; // seconds per track, 0 until the track has been opened
     int current_ = -1;
     std::optional<double> pendingResume_;
     double duration_ = 0;

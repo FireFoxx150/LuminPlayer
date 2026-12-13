@@ -2,34 +2,47 @@
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QCursor>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QMenuBar>
-#include <QStatusBar>
-#include <cmath>
 #include <QMimeData>
+#include <QResizeEvent>
 #include <QSettings>
 #include <QSlider>
+#include <QStatusBar>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
+#include <cmath>
+
+#include "icons.h"
 #include "resume.h"
+#include "theme.h"
 
 namespace {
 constexpr int kSeekSteps = 1000;     // seek slider resolution
 constexpr double kShortSeek = 5;     // Left / Right
 constexpr double kLongSeek = 30;     // Shift+Left / Shift+Right
 constexpr int kMaxVolume = 130;
-}
+constexpr int kIdleHideMs = 2500;    // controls hide this long after the pointer stops
+constexpr int kPointerPollMs = 200;  // how often the pointer position is checked
+constexpr int kVolumeHideMs = 300;   // grace period before the volume popup closes
+} // namespace
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("Lumin Player");
@@ -50,6 +63,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(&player_, &Player::positionChanged, this, &MainWindow::updateTime);
     connect(&player_, &Player::durationChanged, this, [this](double d) {
         duration_ = d;
+        if (current_ >= 0 && current_ < lengths_.size()) {
+            lengths_[current_] = d;
+            updateList();
+        }
         if (pendingResume_) {
             if (auto target = Resume::resumeTarget(pendingResume_, d))
                 player_.seek(*target);
@@ -58,8 +75,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
     connect(&player_, &Player::pausedChanged, this, [this](bool paused) {
         updatePlayButton(paused);
-        if (paused)
+        if (paused) {
             rememberCurrent();
+            showControls();
+        }
     });
     connect(&player_, &Player::fileEnded, this, [this](bool naturalEnd) {
         if (naturalEnd) {
@@ -72,35 +91,46 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     volumeLevel_ = settings.value("volume", 100).toInt();
     volume_->setValue(volumeLevel_);
     restoreGeometry(settings.value("geometry").toByteArray());
+    updateVolumeButton();
+    showControls();
 }
 
 void MainWindow::buildControls() {
-    auto *bar = new QWidget(this);
-    auto *row = new QHBoxLayout(bar);
-    row->setContentsMargins(6, 4, 6, 4);
+    controlBar_ = new QWidget(this);
+    controlBar_->setObjectName("controlBar");
+    controlBar_->setAttribute(Qt::WA_StyledBackground, true);
+    auto *row = new QHBoxLayout(controlBar_);
+    row->setContentsMargins(10, 6, 10, 6);
+    row->setSpacing(4);
 
-    auto *prev = new QToolButton(bar);
-    prev->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
-    prev->setToolTip("Previous (PgUp)");
+    auto makeButton = [this](Glyph glyph, const QString &tip) {
+        auto *button = new QToolButton(controlBar_);
+        button->setIcon(glyphIcon(glyph));
+        button->setIconSize(QSize(20, 20));
+        button->setToolTip(tip);
+        button->setFixedSize(34, 30);
+        button->setCursor(Qt::PointingHandCursor);
+        return button;
+    };
+
+    auto *prev = makeButton(Glyph::Previous, "Previous (PgUp)");
     connect(prev, &QToolButton::clicked, this, &MainWindow::previousTrack);
 
-    playButton_ = new QToolButton(bar);
-    playButton_->setToolTip("Play / Pause (Space)");
+    playButton_ = makeButton(Glyph::Play, "Play / Pause (Space)");
     connect(playButton_, &QToolButton::clicked, this, &MainWindow::togglePause);
 
-    auto *stop = new QToolButton(bar);
-    stop->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
-    stop->setToolTip("Stop");
+    auto *stop = makeButton(Glyph::Stop, "Stop (.)");
     connect(stop, &QToolButton::clicked, this, &MainWindow::stopPlayback);
 
-    auto *next = new QToolButton(bar);
-    next->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
-    next->setToolTip("Next (PgDn)");
+    auto *next = makeButton(Glyph::Next, "Next (PgDn)");
     connect(next, &QToolButton::clicked, this, &MainWindow::nextTrack);
 
-    seek_ = new QSlider(Qt::Horizontal, bar);
+    seek_ = new QSlider(Qt::Horizontal, controlBar_);
+    seek_->setObjectName("seek");
     seek_->setRange(0, kSeekSteps);
     seek_->setFocusPolicy(Qt::NoFocus); // arrow keys belong to the playback shortcuts
+    seek_->setMouseTracking(true);
+    seek_->installEventFilter(this);
     connect(seek_, &QSlider::sliderPressed, this, [this] { seekDragging_ = true; });
     connect(seek_, &QSlider::sliderReleased, this, [this] {
         seekDragging_ = false;
@@ -108,17 +138,42 @@ void MainWindow::buildControls() {
             player_.seek(duration_ * seek_->value() / kSeekSteps);
     });
 
-    time_ = new QLabel("00:00 / 00:00", bar);
+    // Fixed-width digits, so the readout doesn't jump as the numbers change.
+    time_ = new QLabel("00:00 / 00:00", controlBar_);
+    time_->setObjectName("timeLabel");
+    const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    time_->setFont(mono);
+    time_->setMinimumWidth(QFontMetrics(mono).horizontalAdvance("00:00:00 / 00:00:00") + 4);
 
-    volume_ = new QSlider(Qt::Horizontal, bar);
+    // Volume: a button that mutes; hovering shows the level in a small popup.
+    volumeButton_ = makeButton(Glyph::Volume, "Mute (M)");
+    volumeButton_->installEventFilter(this);
+    connect(volumeButton_, &QToolButton::clicked, this, &MainWindow::toggleMute);
+
+    volumePopup_ = new QFrame(nullptr, Qt::ToolTip | Qt::FramelessWindowHint);
+    volumePopup_->setObjectName("volumePopup");
+    volumePopup_->setAttribute(Qt::WA_ShowWithoutActivating);
+    volumePopup_->installEventFilter(this);
+    auto *popupLayout = new QVBoxLayout(volumePopup_);
+    popupLayout->setContentsMargins(10, 10, 10, 10);
+    volume_ = new QSlider(Qt::Vertical, volumePopup_);
     volume_->setRange(0, kMaxVolume);
-    volume_->setFixedWidth(120);
+    volume_->setFixedHeight(110);
     volume_->setFocusPolicy(Qt::NoFocus);
+    popupLayout->addWidget(volume_, 0, Qt::AlignHCenter);
     connect(volume_, &QSlider::valueChanged, this, [this](int v) {
         volumeLevel_ = v;
         player_.setVolume(v);
         QSettings().setValue("volume", v);
+        updateVolumeButton();
     });
+    volumePopup_->adjustSize();
+    volumePopup_->hide();
+
+    volumeHideTimer_ = new QTimer(this);
+    volumeHideTimer_->setSingleShot(true);
+    volumeHideTimer_->setInterval(kVolumeHideMs);
+    connect(volumeHideTimer_, &QTimer::timeout, volumePopup_, &QWidget::hide);
 
     row->addWidget(prev);
     row->addWidget(playButton_);
@@ -126,7 +181,7 @@ void MainWindow::buildControls() {
     row->addWidget(next);
     row->addWidget(seek_, 1);
     row->addWidget(time_);
-    row->addWidget(volume_);
+    row->addWidget(volumeButton_);
 
     // Video on top, controls underneath.
     auto *holder = new QWidget(this);
@@ -134,8 +189,14 @@ void MainWindow::buildControls() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(video_, 1);
-    layout->addWidget(bar);
+    layout->addWidget(controlBar_);
     setCentralWidget(holder);
+
+    // Shown over the black video area while nothing is loaded.
+    hint_ = new QLabel("Drop a file here, or press Ctrl+O to open one", video_);
+    hint_->setObjectName("emptyHint");
+    hint_->setAlignment(Qt::AlignCenter);
+    hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     dock_ = new QDockWidget("Playlist", this);
     dock_->setObjectName("playlistDock");
@@ -145,6 +206,17 @@ void MainWindow::buildControls() {
     dock_->hide();
     connect(list_, &QListWidget::itemDoubleClicked, this,
             [this](QListWidgetItem *item) { playIndex(list_->row(item)); });
+
+    idleTimer_ = new QTimer(this);
+    idleTimer_->setSingleShot(true);
+    idleTimer_->setInterval(kIdleHideMs);
+    connect(idleTimer_, &QTimer::timeout, this, &MainWindow::hideControls);
+
+    pointerTimer_ = new QTimer(this);
+    pointerTimer_->setInterval(kPointerPollMs);
+    connect(pointerTimer_, &QTimer::timeout, this, &MainWindow::pollPointer);
+    pointerTimer_->start();
+    lastCursor_ = QCursor::pos();
 
     updatePlayButton(true);
 }
@@ -201,9 +273,11 @@ void MainWindow::openFiles(const QStringList &paths) {
         return;
     rememberCurrent();
     playlist_ = paths;
+    lengths_ = QVector<double>(paths.size(), 0.0);
     list_->clear();
     for (const QString &p : paths)
         list_->addItem(QFileInfo(p).fileName());
+    hint_->hide();
     playIndex(0);
 }
 
@@ -217,6 +291,21 @@ void MainWindow::playIndex(int index) {
     pendingResume_ = Resume::savedPosition(path);
     player_.open(path);
     setWindowTitle(QFileInfo(path).fileName() + " — Lumin Player");
+    updateList();
+    showControls();
+}
+
+void MainWindow::updateList() {
+    for (int i = 0; i < list_->count() && i < playlist_.size(); ++i) {
+        QListWidgetItem *item = list_->item(i);
+        QString text = QFileInfo(playlist_.at(i)).fileName();
+        if (i < lengths_.size() && lengths_.at(i) > 0)
+            text += "    " + formatTime(lengths_.at(i));
+        item->setText(text);
+        QFont f = item->font();
+        f.setBold(i == current_);
+        item->setFont(f);
+    }
 }
 
 void MainWindow::rememberCurrent() {
@@ -257,6 +346,7 @@ void MainWindow::adjustVolume(int delta) {
 void MainWindow::toggleMute() {
     muted_ = !muted_;
     player_.setMuted(muted_);
+    updateVolumeButton();
 }
 
 void MainWindow::toggleFullscreen() {
@@ -264,7 +354,15 @@ void MainWindow::toggleFullscreen() {
 }
 
 void MainWindow::updatePlayButton(bool paused) {
-    playButton_->setIcon(style()->standardIcon(paused ? QStyle::SP_MediaPlay : QStyle::SP_MediaPause));
+    playButton_->setIcon(glyphIcon(paused ? Glyph::Play : Glyph::Pause));
+    playButton_->setToolTip(paused ? "Play (Space)" : "Pause (Space)");
+}
+
+void MainWindow::updateVolumeButton() {
+    const bool silent = muted_ || volume_->value() == 0;
+    volumeButton_->setIcon(glyphIcon(silent ? Glyph::Muted : Glyph::Volume));
+    volumeButton_->setToolTip(muted_ ? "Unmute (M)"
+                                     : QString("Volume %1%  ·  click to mute").arg(volume_->value()));
 }
 
 void MainWindow::updateTime(double position) {
@@ -281,6 +379,81 @@ QString MainWindow::formatTime(double seconds) {
     if (h > 0)
         return QString::asprintf("%lld:%02lld:%02lld", h, m, s);
     return QString::asprintf("%02lld:%02lld", m, s);
+}
+
+void MainWindow::showControls() {
+    if (!controlBar_->isVisible())
+        controlBar_->show();
+    idleTimer_->start(); // restarts the countdown
+}
+
+void MainWindow::hideControls() {
+    if (current_ < 0 || player_.paused())
+        return; // nothing playing: keep the bar visible
+    // Only hide while the pointer is over the window; if it is elsewhere, keep the bar.
+    if (!frameGeometry().contains(QCursor::pos()) || pointerOverControls()) {
+        idleTimer_->start(); // check again later
+        return;
+    }
+    controlBar_->hide();
+}
+
+bool MainWindow::pointerOverControls() const {
+    const QPoint p = QCursor::pos();
+    if (controlBar_->rect().contains(controlBar_->mapFromGlobal(p)))
+        return true;
+    return volumePopup_->isVisible() && volumePopup_->frameGeometry().contains(p);
+}
+
+void MainWindow::pollPointer() {
+    // mpv's child window takes the mouse, so Qt never sees the movement; poll instead.
+    const QPoint p = QCursor::pos();
+    if (p == lastCursor_)
+        return;
+    lastCursor_ = p;
+    if (frameGeometry().contains(p))
+        showControls();
+}
+
+void MainWindow::showVolumePopup() {
+    volumeHideTimer_->stop();
+    volumePopup_->adjustSize();
+    const QPoint anchor = volumeButton_->mapToGlobal(QPoint(volumeButton_->width() / 2, 0));
+    volumePopup_->move(anchor.x() - volumePopup_->width() / 2, anchor.y() - volumePopup_->height() - 4);
+    volumePopup_->show();
+}
+
+void MainWindow::scheduleVolumeHide() {
+    volumeHideTimer_->start();
+}
+
+void MainWindow::showSeekTooltip() {
+    if (duration_ <= 0)
+        return;
+    const int x = seek_->mapFromGlobal(QCursor::pos()).x();
+    const int value = qBound(0, QStyle::sliderValueFromPosition(0, kSeekSteps, x, seek_->width()), kSeekSteps);
+    QToolTip::showText(QCursor::pos(), formatTime(duration_ * value / kSeekSteps), seek_);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == volumeButton_ || watched == volumePopup_) {
+        if (event->type() == QEvent::Enter)
+            showVolumePopup();
+        else if (event->type() == QEvent::Leave)
+            scheduleVolumeHide();
+    } else if (watched == seek_) {
+        if (event->type() == QEvent::MouseMove)
+            showSeekTooltip();
+        else if (event->type() == QEvent::Leave)
+            QToolTip::hideText();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    if (hint_)
+        hint_->setGeometry(video_->rect());
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
