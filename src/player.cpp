@@ -28,6 +28,7 @@ bool Player::attach(qulonglong windowId) {
     mpv_set_option_string(mpv_, "input-default-bindings", "no");
     mpv_set_option_string(mpv_, "input-vo-keyboard", "no");
     mpv_set_option_string(mpv_, "input-cursor", "no");
+    mpv_set_option_string(mpv_, "cursor-autohide", "no"); // keep the pointer visible over the video
     mpv_set_option_string(mpv_, "osc", "no");
     mpv_set_option_string(mpv_, "terminal", "no");
     mpv_set_option_string(mpv_, "idle", "yes");
