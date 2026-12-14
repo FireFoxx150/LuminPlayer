@@ -1,6 +1,7 @@
 // Desktop shell: opens the built player in its own window.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const { startMpris } = require('./mpris.cjs');
 
 
 // Menu bar entries. Each click sends its id to the player, which opens the matching panel or runs the action.
@@ -68,6 +69,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
+      // Media keys and desktop controls are not user gestures, so allow them to start playback.
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
@@ -87,9 +90,26 @@ function createWindow() {
   });
 }
 
+// Desktop requests (media keys, panel controls) reach the player as the same commands the menu sends.
+function sendCommand(id) {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('menu-command', id);
+}
+
+let mpris = null;
+ipcMain.on('now-playing', (_event, info) => mpris?.update(info));
+
 app.whenReady().then(() => {
   buildMenu();
   createWindow();
+  startMpris({
+    command: sendCommand,
+    raise: () => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win) { win.show(); win.focus(); }
+    },
+    quit: () => app.quit(),
+  }).then((service) => { mpris = service; })
+    .catch((err) => console.warn('Media keys unavailable (MPRIS):', err.message));
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

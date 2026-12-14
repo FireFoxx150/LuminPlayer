@@ -1,18 +1,18 @@
 # Lumin Player
 
-Lumin Player is one media player in two builds:
+Lumin Player is a desktop media player for Linux, in two builds:
 
-- **Web app**: a React player that runs in a browser and as a Linux desktop program (Electron).
+- **Desktop app**: a React player in an Electron window, packaged as AppImage and deb.
 - **Native player**: a Qt 6 and libmpv program for Linux (X11).
 
 | Build | Platform | Stack | Source |
 |---|---|---|---|
-| Web app and desktop | Browser; Linux desktop (AppImage, deb) | React, Vite, TypeScript, Bun, Electron | `src/*.tsx`, `electron/` |
+| Desktop app | Linux (AppImage, deb) | React, Vite, TypeScript, Bun, Electron | `src/*.tsx`, `electron/` |
 | Native player | Linux (X11) | C++17, Qt 6, libmpv | `src/*.cpp`, `CMakeLists.txt` |
 
-## Web app
+## Desktop app (Electron)
 
-A browser-based media player with a dark interface. It plays video and audio, with a 10-band equalizer, multi-format subtitles, keyboard shortcuts, and media-key support.
+A desktop media player with a dark interface. It plays video and audio, with a 10-band equalizer, multi-format subtitles, keyboard shortcuts, and media-key support on Linux.
 
 ### Features
 
@@ -23,67 +23,73 @@ A browser-based media player with a dark interface. It plays video and audio, wi
 - Subtitle loading and styling, with sync delay
 - Video effects: brightness, contrast, saturation, hue, filters, rotation, aspect ratio
 - Media info panel and keyboard shortcuts overlay
-- Media Session integration for OS media keys
+- Media keys through MPRIS, so the desktop's play, pause, next and previous keys control the player
 
 ### Requirements
 
 - Node.js (current LTS)
 - Bun (the lockfile is `bun.lock`)
+- Linux with an X11 or Wayland session
 
-### Getting started
+### Build and run
 
 ```bash
 bun install
-bun run dev
-```
-
-Then open the URL that Vite prints (port 3000).
-
-### Scripts
-
-| Command           | Purpose                                 |
-| ----------------- | --------------------------------------- |
-| `bun run dev`     | Start the dev server on port 3000       |
-| `bun run build`   | Produce a production build in `dist/`   |
-| `bun run preview` | Serve the production build locally      |
-| `bun run lint`    | Type-check with `tsc --noEmit`          |
-| `bun run test`    | Run unit tests with `bun test`          |
-| `bun run clean`   | Remove `dist/`                          |
-
-### Offline install (PWA)
-
-The production build is an installable PWA. It precaches the app shell (JS, CSS, fonts, icons) so the interface loads offline. Media is never cached: local files are not saved across reloads, and remote streams always load from the network. The service worker is disabled in `bun run dev`.
-
-### Desktop app (Electron)
-
-The desktop build uses relative asset paths and no service worker.
-
-```bash
 bun run desktop:dev      # build and open the desktop window
 bun run desktop:build    # build AppImage and deb packages into release/
 ```
 
-The packages are written to `release/` (git-ignored). Set `build.linux.maintainer` in `package.json` before publishing a `.deb`.
+The packages are written to `release/` (git-ignored). `package.json` sets the maintainer for the `.deb`.
+
+### Scripts
+
+| Command                | Purpose                                              |
+| ---------------------- | ---------------------------------------------------- |
+| `bun run desktop:dev`  | Build the desktop bundle and open the window          |
+| `bun run desktop:build`| Build AppImage and deb packages into `release/`       |
+| `bun run lint`         | Type-check with `tsc --noEmit`                       |
+| `bun run test`         | Run unit tests with `bun test`                       |
+| `bun run clean`        | Remove `dist/` and `release/`                        |
 
 ### Fonts
 
-Plus Jakarta Sans and JetBrains Mono are bundled from `@fontsource`, so the app makes no font requests to Google.
+Plus Jakarta Sans and JetBrains Mono are bundled from `@fontsource`, so the app makes no font requests.
 
-### Project layout (web app)
+### Project layout (desktop app)
 
 ```
+electron/
+  main.cjs             Window, menu bar and command routing
+  mpris.cjs            MPRIS service, so desktop media keys control the player
+  preload.cjs          The narrow bridge the player uses to receive commands and report playback
 src/
   App.tsx              Top-level state and layout
   components/          Player, playlist, modals, visualizer, subtitle overlay
   services/            Audio engine, subtitle parser, playlist navigation, Media Session
   types/media.ts       Shared types
   data/sampleMedia.ts  Sample playlist entries
-public/icons/          PWA icons (192 and 512 px)
+public/icons/          App icon (512 px)
 ```
 
-### Status (web app)
+### Status (desktop app)
 
-Early-stage project. Unit tests cover the subtitle parser and next-track logic. The player UI has been smoke-tested in a browser, but there are no end-to-end tests yet.
+Early-stage project. Unit tests cover the subtitle parser and next-track logic. The player UI has been smoke-tested, but there are no end-to-end tests yet.
+
+### Media keys (desktop app, Linux)
+
+The app registers an MPRIS player named `org.mpris.MediaPlayer2.lumin_player` on the session bus. It reports its playback state from the video element, so the desktop knows when it is playing.
+
+On Cinnamon, the media-key daemon sends Play/Pause, Next and Previous to one MPRIS player. It does not follow which player is playing. If another app registered its MPRIS player first, that app receives the keys instead. Known cases are Firefox, Brave and Claude Desktop.
+
+To check which player receives the keys, run:
+
+```bash
+dbus-monitor "interface='org.mpris.MediaPlayer2.Player'"
+```
+
+While you press the keys, the `destination` field shows the unique name that receives each call.
+
+Workarounds: close the other media apps, or turn off their hardware media key handling. In Firefox, set `media.hardwaremediakeys.enabled` to `false` in `about:config`. In Brave, disable the hardware media key flag in `brave://flags`.
 
 ## Native player
 
@@ -147,4 +153,4 @@ Wayland is not supported.
 
 ## Licence
 
-GPL-3.0 (see [LICENSE](LICENSE)) for the web app.
+GPL-3.0 (see [LICENSE](LICENSE)) for the desktop app.

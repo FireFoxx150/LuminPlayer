@@ -14,6 +14,19 @@ export interface MediaSessionCallbacks {
 class MediaSessionManager {
   private callbacks: MediaSessionCallbacks | null = null;
   private isSupported: boolean = false;
+  private track: { title: string; artist: string; duration: number } = { title: '', artist: '', duration: 0 };
+  private playing = false;
+
+  // The desktop build exposes MPRIS through the preload bridge. Report the same state there.
+  private publishNowPlaying(): void {
+    if (!window.luminDesktop) return;
+    window.luminDesktop.setNowPlaying({
+      status: this.playing ? 'Playing' : this.track.title ? 'Paused' : 'Stopped',
+      title: this.track.title,
+      artist: this.track.artist,
+      duration: this.track.duration,
+    });
+  }
 
   constructor() {
     this.isSupported = typeof window !== 'undefined' && 'mediaSession' in navigator;
@@ -63,6 +76,8 @@ class MediaSessionManager {
   }
 
   public updateMetadata(item: MediaItem): void {
+    this.track = { title: item.title, artist: item.artist ?? '', duration: item.duration ?? 0 };
+    this.publishNowPlaying();
     if (!this.isSupported) return;
 
     try {
@@ -86,6 +101,8 @@ class MediaSessionManager {
   }
 
   public updatePlaybackState(isPlaying: boolean): void {
+    this.playing = isPlaying;
+    this.publishNowPlaying();
     if (!this.isSupported) return;
 
     try {

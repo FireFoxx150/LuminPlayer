@@ -935,6 +935,10 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
           ref={videoRef}
           playsInline
           crossOrigin="anonymous"
+          // Report the element's own state, so every way playback starts or stops reaches the desktop.
+          onPlay={() => mediaSessionManager.updatePlaybackState(true)}
+          onPause={() => mediaSessionManager.updatePlaybackState(false)}
+          onEnded={() => mediaSessionManager.updatePlaybackState(false)}
           className={`${
             currentTrack?.type === 'audio' ? 'hidden' : 'max-h-full max-w-full'
           } ${aspectRatioClass} transition-transform duration-200`}
