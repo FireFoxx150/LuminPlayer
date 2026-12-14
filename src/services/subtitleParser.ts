@@ -223,7 +223,7 @@ export function parseASS(content: string): SubtitleCue[] {
           id: `ass-${idCounter++}`,
           start,
           end,
-          text: cleaned,
+          text: cleanSubtitleText(cleaned),
           rawText: textStr,
         });
       }
@@ -274,7 +274,7 @@ export function parseLRC(content: string): SubtitleCue[] {
       id: `lrc-${i + 1}`,
       start: current.time,
       end: Math.min(nextTime, current.time + 6),
-      text: current.text,
+      text: cleanSubtitleText(current.text),
     });
   }
 

@@ -95,6 +95,15 @@ describe('parseASS', () => {
     const cues = parseASS(ass);
     expect(cues[1].text).toBe('Bold\nSecond line');
   });
+
+  test('escapes markup in Text so it cannot become an HTML tag', () => {
+    const cues = parseASS(
+      '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' +
+        'Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,<img src=x onerror=alert(1)>',
+    );
+    expect(cues[0].text).not.toContain('<');
+    expect(cues[0].text).not.toContain('<img');
+  });
 });
 
 describe('parseLRC', () => {
@@ -110,6 +119,12 @@ describe('parseLRC', () => {
   test('caps each cue at six seconds', () => {
     const cues = parseLRC('[00:01.00]Long gap\n[00:30.00]Next\n');
     expect(cues[0].end).toBe(7);
+  });
+
+  test('escapes markup in lyric text so it cannot become an HTML tag', () => {
+    const cues = parseLRC('[00:01.00]<img src=x onerror=alert(1)>\n');
+    expect(cues[0].text).not.toContain('<');
+    expect(cues[0].text).not.toContain('<img');
   });
 });
 
