@@ -34,6 +34,10 @@ bool Player::attach(qulonglong windowId) {
     mpv_set_option_string(mpv_, "idle", "yes");
     mpv_set_option_string(mpv_, "keep-open", "yes");
     mpv_set_option_string(mpv_, "audio-display", "embedded-first");
+    // Only local files are opened. Refuse network and special protocols, and playlist entries that point elsewhere.
+    mpv_set_option_string(mpv_, "protocol-list", "file");
+    mpv_set_option_string(mpv_, "load-unsafe-playlists", "no");
+    mpv_set_option_string(mpv_, "ytdl", "no");
 
     if (mpv_initialize(mpv_) < 0)
         return false;

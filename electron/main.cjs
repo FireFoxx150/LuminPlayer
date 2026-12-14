@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, ipcMain, session, shell } = require('electron'
 const path = require('node:path');
 const { startMpris } = require('./mpris.cjs');
 const { isAllowedExternalUrl } = require('./external-url.cjs');
+const { sanitizeNowPlaying } = require('./now-playing.cjs');
 
 // Hands a link to the OS only when it is web or mail; anything else is dropped.
 function openExternalSafely(url) {
@@ -109,7 +110,10 @@ function sendCommand(id) {
 }
 
 let mpris = null;
-ipcMain.on('now-playing', (_event, info) => mpris?.update(info));
+ipcMain.on('now-playing', (_event, info) => {
+  const clean = sanitizeNowPlaying(info);
+  if (clean) mpris?.update(clean);
+});
 
 app.whenReady().then(() => {
   // The player needs only fullscreen (the video element's requestFullscreen). Deny everything else:

@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lumin Player</title>
+    <!-- Only the player's own files may run script or load styles. Media and artwork may load from the
+         network, which the player needs for user-entered streams and its artwork fallback. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: blob: data: https://images.unsplash.com; media-src 'self' file: blob: http: https:; connect-src 'self' file: blob: http: https:; worker-src blob:; font-src 'self' file: data:; object-src 'none'; base-uri 'none'; frame-src 'none'" />
     <meta name="description" content="Advanced media player supporting universal video and audio formats, 10-band equalizer, multi-format subtitles, keyboard media keys, and sleek dark mode interface." />
   </head>
   <body>
