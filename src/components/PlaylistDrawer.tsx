@@ -102,11 +102,14 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
     onReorder(items);
   };
 
+  // Control characters (including CR and LF) would start a new playlist line, so strip them from every field.
+  const m3uField = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ');
+
   const handleExportM3U = () => {
     let m3u = '#EXTM3U\n';
     playlist.forEach((item) => {
-      m3u += `#EXTINF:${Math.round(item.duration || -1)},${item.artist ? `${item.artist} - ` : ''}${item.title}\n`;
-      m3u += `${item.src}\n`;
+      m3u += `#EXTINF:${Math.round(item.duration || -1)},${item.artist ? `${m3uField(item.artist)} - ` : ''}${m3uField(item.title)}\n`;
+      m3u += `${m3uField(item.src)}\n`;
     });
     const blob = new Blob([m3u], { type: 'audio/x-mpegurl;charset=utf-8' });
     const url = URL.createObjectURL(blob);

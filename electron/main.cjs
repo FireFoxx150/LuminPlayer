@@ -1,7 +1,13 @@
 // Desktop shell: opens the built player in its own window.
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, shell } = require('electron');
 const path = require('node:path');
 const { startMpris } = require('./mpris.cjs');
+const { isAllowedExternalUrl } = require('./external-url.cjs');
+
+// Hands a link to the OS only when it is web or mail; anything else is dropped.
+function openExternalSafely(url) {
+  if (isAllowedExternalUrl(url)) shell.openExternal(url);
+}
 
 
 // Menu bar entries. Each click sends its id to the player, which opens the matching panel or runs the action.
@@ -35,7 +41,14 @@ function buildMenu() {
       label: 'Video',
       submenu: [
         { label: 'Video Effects & Geometry', ...COMMAND('videoEffects') },
-        { label: 'Toggle Fullscreen', ...COMMAND('fullscreen') },
+        // Fullscreen needs a user gesture in the page; a menu click alone does not provide one, so run it as one.
+        {
+          label: 'Toggle Fullscreen',
+          click: (_item, win) => win?.webContents.executeJavaScript(
+            "window.dispatchEvent(new CustomEvent('lumin-menu', { detail: 'fullscreen' }))",
+            true,
+          ),
+        },
         { type: 'separator' },
         { label: 'Take Screenshot', ...COMMAND('screenshot') },
         { label: 'Screenshot Series (5 frames)', ...COMMAND('snapshotSeries') },
@@ -81,11 +94,11 @@ function createWindow() {
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file:')) {
       event.preventDefault();
-      shell.openExternal(url);
+      openExternalSafely(url);
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalSafely(url);
     return { action: 'deny' };
   });
 }
@@ -99,6 +112,11 @@ let mpris = null;
 ipcMain.on('now-playing', (_event, info) => mpris?.update(info));
 
 app.whenReady().then(() => {
+  // The player needs only fullscreen (the video element's requestFullscreen). Deny everything else:
+  // camera, mic, notifications and the rest.
+  const ALLOWED_PERMISSIONS = new Set(['fullscreen']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   buildMenu();
   createWindow();
   startMpris({
