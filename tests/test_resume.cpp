@@ -30,6 +30,10 @@ private slots:
         QVERIFY(!Resume::resumeTarget(12.0, NAN).has_value());
     }
 
+    void ignoresNaNSavedPosition() {
+        QVERIFY(!Resume::resumeTarget(NAN, 600.0).has_value());
+    }
+
     void noSavedPositionMeansNothingToResume() {
         QVERIFY(!Resume::resumeTarget(std::nullopt, 600.0).has_value());
     }

@@ -21,7 +21,7 @@ QString keyFor(const QString &path) {
 namespace Resume {
 
 std::optional<double> resumeTarget(std::optional<double> saved, double duration) {
-    if (!saved || !std::isfinite(duration) || duration < kMinDuration)
+    if (!saved || !std::isfinite(*saved) || !std::isfinite(duration) || duration < kMinDuration)
         return std::nullopt;
     if (*saved < kMinPosition || *saved > duration - kFinishedMargin)
         return std::nullopt;

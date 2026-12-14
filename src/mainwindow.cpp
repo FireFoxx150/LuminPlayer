@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QCollator>
+#include <cmath>
 #include <QDir>
 #include <QCloseEvent>
 #include <QCursor>
@@ -190,7 +191,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             close();
     });
     connect(mpris_, &MprisService::volumeRequested, this, [this](double fraction) {
-        volume_->setValue(qRound(fraction * 100));
+        // A bus caller can send any number: ignore NaN and infinity, and keep the value inside the slider's range.
+        if (!std::isfinite(fraction)) return;
+        volume_->setValue(qRound(qBound(0.0, fraction, kMaxVolume / 100.0) * 100));
     });
 
     QSettings settings;
@@ -635,9 +638,12 @@ void MainWindow::dragEnterEvent(QDragEnterEvent *event) {
 
 void MainWindow::dropEvent(QDropEvent *event) {
     QStringList paths;
-    for (const QUrl &url : event->mimeData()->urls())
-        if (url.isLocalFile())
-            paths << url.toLocalFile();
+    for (const QUrl &url : event->mimeData()->urls()) {
+        if (!url.isLocalFile()) continue;
+        const QString path = url.toLocalFile();
+        if (kMediaSuffixes.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive))
+            paths << path;
+    }
     openFiles(paths);
 }
 

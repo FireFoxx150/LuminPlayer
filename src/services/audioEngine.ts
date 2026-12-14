@@ -235,7 +235,9 @@ class AudioEngine {
     }
   }
 
-  public setBandGain(bandIndex: number, gainDb: number): void {
+  public setBandGain(bandIndex: number, requestedGainDb: number): void {
+    if (!Number.isFinite(requestedGainDb)) return;
+    const gainDb = Math.max(-12, Math.min(12, requestedGainDb));
     if (bandIndex >= 0 && bandIndex < this.currentGains.length) {
       this.currentGains[bandIndex] = gainDb;
       if (this.ctx && this.filterNodes[bandIndex] && this.isEqEnabled) {
@@ -259,6 +261,7 @@ class AudioEngine {
   }
 
   public setPreamp(preampValue: number): void {
+    if (!Number.isFinite(preampValue)) return;
     this.currentPreamp = Math.max(0.1, Math.min(2.5, preampValue));
     if (this.ctx && this.preampGain) {
       this.preampGain.gain.setTargetAtTime(this.currentPreamp, this.ctx.currentTime, 0.05);
