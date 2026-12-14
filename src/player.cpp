@@ -9,6 +9,13 @@
 
 Player::Player(QObject *parent) : QObject(parent) {}
 
+// Options for every handle that opens user-chosen files: local files only, and no playlist or yt-dlp expansion.
+static void restrictToLocalFiles(mpv_handle *handle) {
+    mpv_set_option_string(handle, "protocol-list", "file");
+    mpv_set_option_string(handle, "load-unsafe-playlists", "no");
+    mpv_set_option_string(handle, "ytdl", "no");
+}
+
 Player::~Player() {
     if (mpv_) {
         mpv_set_wakeup_callback(mpv_, nullptr, nullptr);
@@ -34,10 +41,9 @@ bool Player::attach(qulonglong windowId) {
     mpv_set_option_string(mpv_, "idle", "yes");
     mpv_set_option_string(mpv_, "keep-open", "yes");
     mpv_set_option_string(mpv_, "audio-display", "embedded-first");
-    // Only local files are opened. Refuse network and special protocols, and playlist entries that point elsewhere.
-    mpv_set_option_string(mpv_, "protocol-list", "file");
-    mpv_set_option_string(mpv_, "load-unsafe-playlists", "no");
-    mpv_set_option_string(mpv_, "ytdl", "no");
+    // Limit mpv to local files and stop it loading unsafe playlist entries. This does not stop a local
+    // playlist's http entries from being fetched: tested with mpv 0.37 and ffmpeg 6.1, see the audit notes.
+    restrictToLocalFiles(mpv_);
 
     if (mpv_initialize(mpv_) < 0)
         return false;
@@ -154,6 +160,7 @@ double Player::probeDuration(const QString &path) {
     mpv_set_option_string(probe, "pause", "yes");
     mpv_set_option_string(probe, "terminal", "no");
     mpv_set_option_string(probe, "msg-level", "all=no");
+    restrictToLocalFiles(probe);
 
     double seconds = 0;
     if (mpv_initialize(probe) >= 0) {
