@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { SubtitleTrack, SubtitleSettings, SubtitleCue } from '../types/media';
-import { parseSubtitleFile, exportToSRT, exportToVTT, formatTimestamp } from '../services/subtitleParser';
+import { parseSubtitleFile, exportToSRT, exportToVTT, formatTimestamp, plainCueText } from '../services/subtitleParser';
 import { Subtitles, Upload, Search, Download, Clock, Type, Palette, Layout, Check } from 'lucide-react';
 
 interface SubtitleManagerModalProps {
@@ -68,9 +68,10 @@ export const SubtitleManagerModal: React.FC<SubtitleManagerModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${currentTrack.label.replace(/\s+/g, '_')}.${format}`;
+    a.download = `${currentTrack.label.replace(/[^A-Za-z0-9._-]+/g, '_')}.${format}`;
     a.click();
-    URL.revokeObjectURL(url);
+    // Revoke after the browser has had time to start the download.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const filteredCues = currentTrack?.cues.filter((cue) =>
@@ -513,7 +514,7 @@ export const SubtitleManagerModal: React.FC<SubtitleManagerModalProps> = ({
                             : 'bg-slate-900/30 border-slate-800/60 hover:border-slate-700 hover:bg-slate-800/40 text-slate-300'
                         }`}
                       >
-                        <p className="text-xs leading-relaxed flex-1">{cue.text}</p>
+                        <p className="text-xs leading-relaxed flex-1">{plainCueText(cue.text)}</p>
                         <span className="text-xs font-mono text-orange-400/90 whitespace-nowrap tabular-nums">
                           {formatTimestamp(cue.start)}
                         </span>

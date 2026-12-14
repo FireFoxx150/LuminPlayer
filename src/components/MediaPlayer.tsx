@@ -333,7 +333,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         a.href = url;
         a.download = filename;
         a.click();
-        URL.revokeObjectURL(url);
+        // Revoke after the browser has had time to start the download.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         showOsd(`Snapshot Captured (${video.videoWidth}x${video.videoHeight})`, 'camera');
       }, 'image/png');
     } catch (e) {
@@ -342,15 +343,25 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   }, [currentTrack, showOsd]);
 
   // Five frames, one second apart, for a quick look at a moment's motion.
+  const snapshotTimerRef = useRef<number | null>(null);
+  const stopSnapshotSeries = useCallback(() => {
+    if (snapshotTimerRef.current !== null) {
+      window.clearInterval(snapshotTimerRef.current);
+      snapshotTimerRef.current = null;
+    }
+  }, []);
   const takeSnapshotSeries = useCallback(() => {
+    stopSnapshotSeries();
     takeScreenshot();
     let taken = 1;
-    const id = window.setInterval(() => {
+    snapshotTimerRef.current = window.setInterval(() => {
       takeScreenshot();
       taken++;
-      if (taken >= 5) window.clearInterval(id);
+      if (taken >= 5) stopSnapshotSeries();
     }, 1000);
-  }, [takeScreenshot]);
+  }, [takeScreenshot, stopSnapshotSeries]);
+  // A series belongs to the file it started on: stop it when the track changes or the player unmounts.
+  useEffect(() => () => stopSnapshotSeries(), [currentTrack, stopSnapshotSeries]);
 
   // Bookmarks belong to a file. Local files are only kept for this session.
   const bookmarkKey = currentTrack?.src ?? null;

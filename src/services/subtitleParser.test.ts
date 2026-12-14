@@ -189,3 +189,24 @@ describe('export round trip', () => {
     expect(cue.text).toBe('Hello there');
   });
 });
+
+describe('exports show cue text as the user wrote it', () => {
+  const cue = (text: string) => ({ id: 'c', start: 1, end: 2, text, rawText: text });
+
+  test('exportToSRT turns escaped angle brackets back into < and >', () => {
+    const out = exportToSRT([cue('a &lt;b&gt; c')]);
+    expect(out).toContain('a <b> c');
+    expect(out).not.toContain('&lt;');
+  });
+
+  test('exportToVTT turns escaped angle brackets back into < and >', () => {
+    const out = exportToVTT([cue('1 &lt; 2')]);
+    expect(out).toContain('1 < 2');
+  });
+
+  test('a blank line inside cue text does not split the cue', () => {
+    const out = exportToSRT([cue('first\n\nsecond')]);
+    expect(out).toContain('first\nsecond');
+    expect(out).not.toContain('first\n\nsecond');
+  });
+});

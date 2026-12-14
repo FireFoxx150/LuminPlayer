@@ -317,6 +317,17 @@ function cleanSubtitleText(raw: string): string {
 }
 
 /**
+ * Cue text as the user should read it: the escaped angle brackets turned back into < and >, and
+ * blank lines removed (a blank line would end the cue in SRT and VTT).
+ */
+export function plainCueText(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n\s*\n/g, '\n');
+}
+
+/**
  * Exports cues to SRT string
  */
 export function exportToSRT(cues: SubtitleCue[]): string {
@@ -324,7 +335,7 @@ export function exportToSRT(cues: SubtitleCue[]): string {
     .map((cue, index) => {
       const startStr = formatTimestamp(cue.start, 'srt');
       const endStr = formatTimestamp(cue.end, 'srt');
-      return `${index + 1}\n${startStr} --> ${endStr}\n${cue.text}\n`;
+      return `${index + 1}\n${startStr} --> ${endStr}\n${plainCueText(cue.text)}\n`;
     })
     .join('\n');
 }
@@ -337,7 +348,7 @@ export function exportToVTT(cues: SubtitleCue[]): string {
   cues.forEach((cue, index) => {
     const startStr = formatTimestamp(cue.start, 'vtt');
     const endStr = formatTimestamp(cue.end, 'vtt');
-    output += `${index + 1}\n${startStr} --> ${endStr}\n${cue.text}\n\n`;
+    output += `${index + 1}\n${startStr} --> ${endStr}\n${plainCueText(cue.text)}\n\n`;
   });
   return output;
 }
