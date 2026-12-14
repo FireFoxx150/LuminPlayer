@@ -304,11 +304,16 @@ export function parseSubtitleFile(content: string, fileName?: string): SubtitleC
  * Cleans basic HTML tags while keeping formatted text readable
  */
 function cleanSubtitleText(raw: string): string {
-  return raw
-    .replace(/<font[^>]*>/gi, '')
-    .replace(/<\/font>/gi, '')
-    .replace(/<[^>]+>/g, '') // remove remaining HTML tags
-    .trim();
+  // Strip tags until none are left, so nested fragments cannot rebuild a tag.
+  let text = raw;
+  let previous: string;
+  do {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, '');
+  } while (text !== previous);
+  // Any '<' or '>' left is not a tag we removed. Escape it so it renders as text
+  // and cannot become markup once the overlay adds its own tags.
+  return text.replace(/</g, '&lt;').replace(/>/g, '&gt;').trim();
 }
 
 /**

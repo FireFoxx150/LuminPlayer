@@ -161,4 +161,16 @@ describe('export round trip', () => {
       cues.map((c) => [c.start, c.end, c.text]),
     );
   });
+
+  test('an unclosed tag-like fragment is escaped, not left as markup', () => {
+    const srt = '1\n00:00:01,000 --> 00:00:02,000\n<img src=x onerror=alert(1)\n';
+    const [cue] = parseSRT(srt);
+    expect(cue.text).not.toContain('<');
+  });
+
+  test('ordinary formatting tags are still removed', () => {
+    const srt = '1\n00:00:01,000 --> 00:00:02,000\n<i>Hello</i> <font color="red">there</font>\n';
+    const [cue] = parseSRT(srt);
+    expect(cue.text).toBe('Hello there');
+  });
 });
