@@ -131,9 +131,9 @@ export default function App() {
   // Persist playlist changes to localStorage
   useEffect(() => {
     try {
-      // Blob URLs die with the page, so local files are not saved: a reload
-      // would otherwise restore them with an empty src that cannot play.
-      const serializable = playlist.filter((item) => !item.src.startsWith('blob:'));
+      // Blob URLs die with the page and file paths are only allowed for the session they were
+      // picked in, so local files are not saved: a reload would restore items that cannot play.
+      const serializable = playlist.filter((item) => /^https?:\/\//.test(item.src));
       localStorage.setItem('vlc_playlist', JSON.stringify(serializable));
     } catch {
       // Ignore
@@ -261,6 +261,35 @@ export default function App() {
     e.preventDefault();
   };
 
+  // Queues the media that comes after a dropped or picked file in its folder, so Next keeps going.
+  const queueFolderMedia = async (file: File) => {
+    const desktop = window.luminDesktop;
+    const filePath = desktop?.getPathForFile(file);
+    if (!desktop || !filePath) return;
+    const siblings = await desktop.listMediaAfter(filePath);
+    if (siblings.length === 0) return;
+    setPlaylist((prev) => {
+      const known = new Set(prev.map((item) => item.src));
+      const added: MediaItem[] = siblings
+        .filter((siblingPath) => !known.has(siblingPath))
+        .map((siblingPath) => {
+          const name = siblingPath.split(/[\\/]/).pop() ?? siblingPath;
+          const ext = name.split('.').pop()?.toLowerCase() || '';
+          return {
+            id: `folder-${siblingPath}`,
+            title: name.replace(/\.[^/.]+$/, ''),
+            artist: 'Local Media File',
+            album: 'Folder',
+            type: ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext) ? 'audio' : 'video',
+            format: ext.toUpperCase() || 'MEDIA',
+            src: siblingPath,
+            subtitleTracks: [],
+          };
+        });
+      return added.length > 0 ? [...prev, ...added] : prev;
+    });
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDraggingOver(false);
@@ -270,6 +299,7 @@ export default function App() {
     if (!files || files.length === 0) return;
 
     const newMediaItems: MediaItem[] = [];
+    const mediaFiles: File[] = [];
 
     Array.from(files)
       .sort((a, b) => naturalCompare(a.name, b.name))
@@ -301,6 +331,7 @@ export default function App() {
         reader.readAsText(file);
       } else {
         // Media file
+        mediaFiles.push(file);
         const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
         const objUrl = createLocalFileUrl(file);
         newMediaItems.push({
@@ -321,6 +352,8 @@ export default function App() {
       setPlaylist((prev) => [...prev, ...newMediaItems]);
       setCurrentIndex(playlist.length); // Play first newly added item
     }
+    const lastMedia = mediaFiles[mediaFiles.length - 1];
+    if (lastMedia) void queueFolderMedia(lastMedia);
   };
 
   const handleOpenFilesInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -348,6 +381,11 @@ export default function App() {
 
     setPlaylist((prev) => [...prev, ...items]);
     setCurrentIndex(playlist.length);
+    const lastMedia = Array.from(files)
+      .filter((file) => !/\.(srt|vtt|ass|ssa|lrc)$/i.test(file.name))
+      .sort((a, b) => naturalCompare(a.name, b.name))
+      .pop();
+    if (lastMedia) void queueFolderMedia(lastMedia);
     e.target.value = '';
   };
 

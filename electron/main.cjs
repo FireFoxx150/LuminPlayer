@@ -6,6 +6,7 @@ const { isAllowedExternalUrl } = require('./external-url.cjs');
 const { sanitizeNowPlaying } = require('./now-playing.cjs');
 const { createMpvEngine } = require('./mpv-engine.cjs');
 const { isAllowedLoad } = require('./mpv-access.cjs');
+const { mediaAfter } = require('./folder-media.cjs');
 
 // Playback runs in a separate mpv helper process (native/mpv-helper); its frames are drawn by the renderer.
 const FRAME_WIDTH = 960;
@@ -39,6 +40,15 @@ function startMpv(win) {
 
 ipcMain.on('file:picked', (_event, filePath) => {
   if (typeof filePath === 'string' && path.isAbsolute(filePath)) pickedLocalPaths.add(filePath);
+});
+
+// Lists the media after a picked file in its folder, and allows those files to load. Only folders
+// of files the user picked or dropped are read.
+ipcMain.handle('folder:mediaAfter', (_event, filePath) => {
+  if (typeof filePath !== 'string' || !pickedLocalPaths.has(filePath)) return [];
+  const siblings = mediaAfter(filePath);
+  for (const sibling of siblings) pickedLocalPaths.add(sibling);
+  return siblings;
 });
 
 ipcMain.on('mpv:command', (_event, command) => {

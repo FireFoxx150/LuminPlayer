@@ -29,4 +29,8 @@ contextBridge.exposeInMainWorld('luminDesktop', {
     if (filePath) ipcRenderer.send('file:picked', filePath);
     return filePath;
   },
+  // Media files in the same folder that come after a picked file, so they can play next.
+  listMediaAfter(filePath) {
+    return ipcRenderer.invoke('folder:mediaAfter', filePath);
+  },
 });

@@ -46,6 +46,7 @@ interface LuminDesktop {
     onEvent(callback: (event: MpvEvent) => void): void;
   };
   getPathForFile(file: File): string;
+  listMediaAfter(filePath: string): Promise<string[]>;
 }
 
 interface Window {
