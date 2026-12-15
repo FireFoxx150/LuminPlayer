@@ -7,7 +7,7 @@ import {
   PlaybackState,
 } from '../types/media';
 import { audioEngine } from '../services/audioEngine';
-import { mpvVideo, sendMpv } from '../services/mpvVideo';
+import { mpvVideo, sendMpv, type MpvTracks } from '../services/mpvVideo';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
 import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
@@ -17,6 +17,7 @@ import {
   resumeTarget,
   saveResumePosition,
 } from '../services/resumePositions';
+import { loadTrackChoice, saveTrackChoice, trackChoiceKey } from '../services/trackChoices';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import {
   Play,
@@ -130,6 +131,9 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const [showStats, setShowStats] = useState(false);
   const [statsSnapshot, setStatsSnapshot] = useState<StatsSnapshot | null>(null);
   const lastResumeSaveRef = useRef(0);
+  const [tracks, setTracks] = useState<MpvTracks>(mpvVideo.tracks);
+  // The file whose saved track choices were already applied, so they don't fight the user's later picks.
+  const appliedTracksRef = useRef<string | null>(null);
 
   // Playback runs in the mpv helper. The mpv stand-in takes the element's place and draws into the frame canvas.
   useEffect(() => {
@@ -137,6 +141,38 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     mpvVideo.attachCanvas(frameCanvasRef.current);
     return () => mpvVideo.attachCanvas(null);
   }, []);
+
+  // When a file's tracks arrive, apply the choice remembered for it, once per file.
+  useEffect(() => {
+    const onTracks = () => {
+      setTracks(mpvVideo.tracks);
+      const { list, aid, sid } = mpvVideo.tracks;
+      if (list.length === 0) {
+        appliedTracksRef.current = null;
+        return;
+      }
+      const key = trackChoiceKey(mpvVideo.currentSrc);
+      if (!key || appliedTracksRef.current === key) return;
+      appliedTracksRef.current = key;
+      const saved = loadTrackChoice(key);
+      if (saved.audio !== undefined && String(saved.audio) !== aid && list.some((t) => t.type === 'audio' && t.id === saved.audio)) {
+        sendMpv({ type: 'track', kind: 'audio', id: saved.audio });
+      }
+      const subtitleOk = saved.subtitle === 'no' || list.some((t) => t.type === 'sub' && t.id === saved.subtitle);
+      if (saved.subtitle !== undefined && String(saved.subtitle) !== sid && subtitleOk) {
+        sendMpv({ type: 'track', kind: 'subtitle', id: saved.subtitle });
+      }
+    };
+    mpvVideo.addEventListener('trackschange', onTracks);
+    return () => mpvVideo.removeEventListener('trackschange', onTracks);
+  }, []);
+
+  // Picks an embedded audio or subtitle track now and remembers the pick for this file.
+  const pickTrack = (kind: 'audio' | 'subtitle', id: number | 'no') => {
+    sendMpv({ type: 'track', kind, id });
+    const key = trackChoiceKey(mpvVideo.currentSrc);
+    if (key) saveTrackChoice(key, kind === 'audio' ? { audio: id as number } : { subtitle: id });
+  };
 
   // The picture is rendered at the stage's size (capped at 1920x1080), so it stays sharp when the
   // window or fullscreen changes. mpv letterboxes inside the frame, so the canvas never distorts it.
@@ -326,11 +362,17 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   }, [showOsd]);
 
   // Zoom is kept as a log2 level (0 = 100%), in quarter steps from 50% to 800%.
+  // The focus point (0 to 1 across the picture) is where a zoomed picture is looked at; dragging moves it.
   const zoomRef = useRef(0);
+  const focusRef = useRef({ x: 0.5, y: 0.5 });
+  const suppressClickRef = useRef(false);
   const applyZoom = useCallback((level: number) => {
     const next = Math.min(3, Math.max(-1, Math.round(level * 4) / 4));
     zoomRef.current = next;
-    sendMpv({ type: 'zoom', level: next });
+    if (next <= 0) focusRef.current = { x: 0.5, y: 0.5 };
+    sendMpv({ type: 'zoom', level: next, x: focusRef.current.x, y: focusRef.current.y });
+    const stage = frameCanvasRef.current?.parentElement;
+    if (stage) stage.style.cursor = next > 0 ? 'grab' : '';
     showOsd(`Zoom ${Math.round(Math.pow(2, next) * 100)}%`, 'info');
   }, [showOsd]);
 
@@ -351,6 +393,61 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
   }, [applyZoom]);
+
+  // Dragging a zoomed picture pans it. A drag is not a click, so releasing it does not toggle playback.
+  useEffect(() => {
+    const stage = frameCanvasRef.current?.parentElement;
+    if (!stage) return;
+    let start: { x: number; y: number } | null = null;
+    let last: { x: number; y: number } | null = null;
+    let moved = false;
+    let frame = 0;
+    const sendFocus = () => {
+      frame = 0;
+      sendMpv({ type: 'zoom', level: zoomRef.current, x: focusRef.current.x, y: focusRef.current.y });
+    };
+    const onDown = (e: MouseEvent) => {
+      suppressClickRef.current = false;
+      if (e.button !== 0 || zoomRef.current <= 0) return;
+      start = { x: e.clientX, y: e.clientY };
+      last = start;
+      moved = false;
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!start || !last) return;
+      if (!moved) {
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+        moved = true;
+      }
+      const dx = e.clientX - last.x;
+      const dy = e.clientY - last.y;
+      last = { x: e.clientX, y: e.clientY };
+      // Dragging right moves the picture right, so the visible part moves left across the source.
+      const f = Math.pow(2, zoomRef.current);
+      const span = 1 - 1 / f;
+      const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+      focusRef.current = {
+        x: clamp01(focusRef.current.x - dx / (stage.clientWidth * f) / span),
+        y: clamp01(focusRef.current.y - dy / (stage.clientHeight * f) / span),
+      };
+      if (!frame) frame = requestAnimationFrame(sendFocus);
+    };
+    const onUp = () => {
+      if (moved) suppressClickRef.current = true;
+      start = null;
+      last = null;
+      moved = false;
+    };
+    stage.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      stage.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   const setExactPlaybackRate = useCallback((rate: number) => {
     const video = videoRef.current;
@@ -974,7 +1071,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       {/* 2. CENTER STAGE (Video viewport or Audio Vinyl Disc) */}
       <div
         className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden cursor-pointer"
-        onClick={togglePlay}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          togglePlay();
+        }}
       >
         {/* Frames from the mpv helper process are drawn into this canvas (also the audio visualizer) */}
         <canvas
@@ -1313,6 +1416,54 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Audio and subtitle tracks from the file itself (shown only when there is a choice) */}
+            {(() => {
+              // The audio visualizer on an audio-only file reads the first track, so audio picks have no effect there.
+              const audioLocked = audioSettings.visualizerMode !== 'off' && !tracks.list.some((t) => t.type === 'video');
+              const audioTracks = audioLocked ? [] : tracks.list.filter((t) => t.type === 'audio');
+              const subtitleTracks = tracks.list.filter((t) => t.type === 'sub');
+              if (audioTracks.length < 2 && subtitleTracks.length === 0) return null;
+              const trackName = (t: MpvTrack) => [t.lang, t.title].filter(Boolean).join(' - ') || `Track ${t.id}`;
+              const option = (label: string, active: boolean, onPick: () => void) => (
+                <button
+                  key={label}
+                  onClick={onPick}
+                  className={`px-3 py-1.5 text-xs text-left rounded-md transition-colors ${
+                    active ? 'bg-orange-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+              return (
+                <div className="relative group">
+                  <button
+                    className="px-2 py-1 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700/60 transition-colors"
+                    title="Audio and subtitle tracks"
+                  >
+                    Tracks
+                  </button>
+                  <div className="absolute bottom-full right-0 mb-2 hidden group-hover:flex flex-col bg-[#121622] border border-slate-800 rounded-xl p-1 shadow-2xl z-40 min-w-48 max-h-72 overflow-y-auto">
+                    {audioTracks.length > 1 && (
+                      <p className="px-3 pt-1 pb-0.5 text-[11px] text-slate-500">Audio</p>
+                    )}
+                    {audioTracks.length > 1 &&
+                      audioTracks.map((t) =>
+                        option(trackName(t), String(t.id) === tracks.aid, () => pickTrack('audio', t.id)),
+                      )}
+                    {subtitleTracks.length > 0 && (
+                      <p className="px-3 pt-1 pb-0.5 text-[11px] text-slate-500">Subtitles</p>
+                    )}
+                    {subtitleTracks.length > 0 &&
+                      option('Off', tracks.sid === 'no', () => pickTrack('subtitle', 'no'))}
+                    {subtitleTracks.map((t) =>
+                      option(trackName(t), String(t.id) === tracks.sid, () => pickTrack('subtitle', t.id)),
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* A-B Loop Button */}
             <button

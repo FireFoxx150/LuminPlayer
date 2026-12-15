@@ -5,6 +5,8 @@ import { localFilePath } from './localFiles';
 
 type Listener = (event: Event) => void;
 
+export type MpvTracks = { list: MpvTrack[]; aid: string; sid: string };
+
 const emptyRanges = {
   length: 0,
   start: () => 0,
@@ -28,6 +30,8 @@ class MpvVideo {
   private canvas: HTMLCanvasElement | null = null;
   private lastFrame: { width: number; height: number; pixels: Uint8Array<ArrayBuffer> } | null = null;
   private lastTimeUpdate = 0;
+  /** Embedded tracks and the selected audio and subtitle ids ('no' or 'auto' when none). */
+  tracks: MpvTracks = { list: [], aid: 'auto', sid: 'auto' };
 
   get src(): string {
     return this.source;
@@ -184,6 +188,10 @@ class MpvVideo {
       case 'height':
         this.videoHeight = event.value;
         this.dispatch('resize');
+        break;
+      case 'tracks':
+        this.tracks = { list: event.list, aid: event.aid, sid: event.sid };
+        this.dispatch('trackschange');
         break;
       default:
         break;

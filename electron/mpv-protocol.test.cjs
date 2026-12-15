@@ -19,12 +19,22 @@ describe('formatCommand', () => {
     expect(() => formatCommand({ type: 'size', width: 1280.5, height: 720 })).toThrow();
   });
 
+  test('formats track choices and rejects bad ones', () => {
+    expect(formatCommand({ type: 'track', kind: 'audio', id: 2 })).toBe('track audio 2');
+    expect(formatCommand({ type: 'track', kind: 'subtitle', id: 3 })).toBe('track sub 3');
+    expect(formatCommand({ type: 'track', kind: 'subtitle', id: 'no' })).toBe('track sub no');
+    expect(() => formatCommand({ type: 'track', kind: 'audio', id: 'no' })).toThrow();
+    expect(() => formatCommand({ type: 'track', kind: 'audio', id: 0 })).toThrow();
+    expect(() => formatCommand({ type: 'track', kind: 'video', id: 1 })).toThrow();
+  });
+
   test('formats frame steps and zoom, and rejects bad values', () => {
     expect(formatCommand({ type: 'step', direction: 'forward' })).toBe('step forward');
     expect(formatCommand({ type: 'step', direction: 'back' })).toBe('step back');
     expect(() => formatCommand({ type: 'step', direction: 'sideways' })).toThrow();
-    expect(formatCommand({ type: 'zoom', level: 0.5 })).toBe('zoom 0.5');
-    expect(() => formatCommand({ type: 'zoom', level: 4 })).toThrow();
+    expect(formatCommand({ type: 'zoom', level: 0.5, x: 0.25, y: 0.75 })).toBe('zoom 0.5 0.25 0.75');
+    expect(() => formatCommand({ type: 'zoom', level: 4, x: 0.5, y: 0.5 })).toThrow();
+    expect(() => formatCommand({ type: 'zoom', level: 1, x: 1.5, y: 0.5 })).toThrow();
     expect(() => formatCommand({ type: 'zoom', level: NaN })).toThrow();
   });
 

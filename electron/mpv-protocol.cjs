@@ -86,6 +86,14 @@ function formatCommand(command) {
       if (typeof command.fill !== 'boolean') throw new Error('aspect fill must be a boolean');
       return `aspect ${command.ratio} ${command.fill ? 1 : 0}`;
     }
+    case 'track': {
+      const { kind, id } = command;
+      if (kind !== 'audio' && kind !== 'subtitle') throw new Error('track kind must be audio or subtitle');
+      // Audio cannot be switched off here, so only subtitles accept 'no'.
+      const valid = (Number.isInteger(id) && id > 0) || (kind === 'subtitle' && id === 'no');
+      if (!valid) throw new Error('track id must be a track number, or no for subtitles');
+      return `track ${kind === 'subtitle' ? 'sub' : 'audio'} ${id}`;
+    }
     case 'step': {
       if (command.direction !== 'forward' && command.direction !== 'back') {
         throw new Error('step direction must be forward or back');
@@ -94,7 +102,8 @@ function formatCommand(command) {
     }
     case 'zoom': {
       if (!finiteIn(command.level, -1, 3)) throw new Error('zoom level out of range');
-      return `zoom ${command.level}`;
+      if (!finiteIn(command.x, 0, 1) || !finiteIn(command.y, 0, 1)) throw new Error('zoom focus out of range');
+      return `zoom ${command.level} ${command.x} ${command.y}`;
     }
     default:
       throw new Error(`unknown command type: ${command.type}`);

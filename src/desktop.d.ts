@@ -11,7 +11,18 @@ type MpvEvent =
   | { event: 'ready' | 'file-loaded' | 'exit'; code?: number }
   | { event: 'end-file'; reason: 'eof' | 'stop' | 'quit' | 'error' | 'redirect' | 'unknown' }
   | { event: 'time-pos' | 'duration' | 'volume' | 'speed' | 'width' | 'height'; value: number }
-  | { event: 'pause' | 'mute'; value: boolean };
+  | { event: 'pause' | 'mute'; value: boolean }
+  | { event: 'tracks'; aid: string; sid: string; list: MpvTrack[] };
+
+// One embedded audio, subtitle or video track. id is the track number used by the track command.
+interface MpvTrack {
+  id: number;
+  type: 'video' | 'audio' | 'sub';
+  lang: string;
+  title: string;
+  codec: string;
+  external: boolean;
+}
 
 type MpvCommand =
   | { type: 'load'; path: string }
@@ -37,7 +48,8 @@ type MpvCommand =
   | { type: 'aspect'; ratio: number; fill: boolean }
   | { type: 'size'; width: number; height: number }
   | { type: 'step'; direction: 'forward' | 'back' }
-  | { type: 'zoom'; level: number };
+  | { type: 'track'; kind: 'audio' | 'subtitle'; id: number | 'no' }
+  | { type: 'zoom'; level: number; x: number; y: number };
 
 interface LuminDesktop {
   onMenuCommand(callback: (id: string) => void): () => void;

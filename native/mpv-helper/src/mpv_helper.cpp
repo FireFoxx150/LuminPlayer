@@ -9,15 +9,18 @@
 //     visualizer <off|bars|wave|spectrum> <amber|cyber|emerald|ice>   (audio-only files)
 //     effects <brightness> <contrast> <saturation> <hue> <invert> <sepia> <grayscale> <blur> <flipH 0|1>
 //     aspect <ratio or 0 for auto> <fill 0|1>
+//     track <audio|sub> <id or no>      pick an embedded audio or subtitle track
 //     quit
 //   Filter graphs are built here from numbers and fixed names only. The renderer never sends
 //   filter text, because ffmpeg filters such as amovie can read arbitrary files.
 //   stdout: frames, written when mpv has a new picture. Each frame is a header of two little-endian
 //           uint32 values (width, height) followed by width*height*4 bytes of RGBA.
-//   stderr: one line per event: "EVT {json}", and "LOG ..." for diagnostics.
+//   stderr: one line per event: "EVT {json}", and "LOG ..." for diagnostics. The track list is
+//           sent as a "tracks" event whenever it or the selected track changes.
 #include <mpv/client.h>
 #include <mpv/render.h>
 
+#include <algorithm>
 #include <chrono>
 #include <clocale>
 #include <cmath>
@@ -67,6 +70,46 @@ void Observe(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "width", MPV_FORMAT_INT64);
     mpv_observe_property(mpv, 0, "height", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "track-list/count", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv, 0, "sid", MPV_FORMAT_STRING);
+}
+
+// Current value of an mpv property as text, or "" when it is not set.
+std::string Prop(mpv_handle *mpv, const std::string &name) {
+    char *value = mpv_get_property_string(mpv, name.c_str());
+    std::string out = value ? value : "";
+    mpv_free(value);
+    return out;
+}
+
+// Quoted JSON string. Control characters become spaces, so the event stays one line.
+std::string Quote(const std::string &text) {
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '"' || c == '\\') out += '\\';
+        out += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
+    }
+    return out + "\"";
+}
+
+void EmitTracks(mpv_handle *mpv) {
+    const int count = std::atoi(Prop(mpv, "track-list/count").c_str());
+    std::ostringstream out;
+    out << "{\"event\":\"tracks\",\"aid\":" << Quote(Prop(mpv, "aid"))
+        << ",\"sid\":" << Quote(Prop(mpv, "sid")) << ",\"list\":[";
+    for (int i = 0; i < count; i++) {
+        const std::string base = "track-list/" + std::to_string(i) + "/";
+        if (i) out << ",";
+        out << "{\"id\":" << std::atoi(Prop(mpv, base + "id").c_str())
+            << ",\"type\":" << Quote(Prop(mpv, base + "type"))
+            << ",\"lang\":" << Quote(Prop(mpv, base + "lang"))
+            << ",\"title\":" << Quote(Prop(mpv, base + "title"))
+            << ",\"codec\":" << Quote(Prop(mpv, base + "codec"))
+            << ",\"external\":" << (Prop(mpv, base + "external") == "yes" ? "true" : "false") << "}";
+    }
+    out << "]}";
+    Event(out.str());
 }
 
 void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
@@ -92,6 +135,11 @@ void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
             Event(std::string("{\"event\":\"end-file\",\"reason\":\"") + reason + "\"}");
         } else if (ev->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             mpv_event_property *p = static_cast<mpv_event_property *>(ev->data);
+            const std::string name = p->name;
+            if (name == "track-list/count" || name == "aid" || name == "sid") {
+                EmitTracks(mpv);
+                continue;
+            }
             if (!p->data) continue;
             std::ostringstream out;
             out << "{\"event\":\"" << p->name << "\",\"value\":";
@@ -126,6 +174,8 @@ struct Effects {
 struct Player {
     mpv_handle *mpv = nullptr;
     int width = 0, height = 0;
+    // Zoom in crops the source around a focus point (0 to 1 on each axis); see CropChain.
+    double zoomLevel = 0, focusX = 0.5, focusY = 0.5;
     std::vector<unsigned char> pixels;
     Audio audio;
     Effects effects;
@@ -174,8 +224,25 @@ std::string AudioChain(const Audio &a) {
     return LavfiChain(filters);
 }
 
-std::string VideoChain(const Effects &e) {
+// Zoom in crops the source to 1/F of its size, starting at the focus point, so the picture can be
+// dragged but never past its edges. Zoom out (below 100%) uses mpv's own zoom instead.
+// The visible area is the window divided by the zoom, measured in source pixels, so the crop has the
+// window's shape and fills it with no letterboxing. Expressions are quoted so their commas survive.
+std::string CropChain(const Player &p) {
+    if (p.zoomLevel <= 0) return "";
+    const std::string w = std::to_string(p.width), h = std::to_string(p.height);
+    const std::string fit = "min(" + w + "/iw," + h + "/ih)";
+    const std::string zoom = Num(std::pow(2.0, p.zoomLevel));
+    const std::string cw = "min(iw," + w + "/(" + zoom + "*" + fit + "))";
+    const std::string ch = "min(ih," + h + "/(" + zoom + "*" + fit + "))";
+    const std::string x = "(iw-" + cw + ")*" + Num(p.focusX);
+    const std::string y = "(ih-" + ch + ")*" + Num(p.focusY);
+    return "crop=w='trunc(" + cw + "/2)*2':h='trunc(" + ch + "/2)*2':x='trunc(" + x + "/2)*2':y='trunc(" + y + "/2)*2'";
+}
+
+std::string VideoChain(const Effects &e, const std::string &crop) {
     std::vector<std::string> filters;
+    if (!crop.empty()) filters.push_back(crop);
     // CSS-style brightness and contrast, then invert, as one per-channel lookup.
     if (e.brightness != 100 || e.contrast != 100 || e.invert > 0) {
         double b = e.brightness / 100.0, c = e.contrast / 100.0, k = e.invert / 100.0;
@@ -222,7 +289,7 @@ void ApplyVisualizer(const Player &p) {
 }
 
 void ApplyAudio(const Player &p) { SetProperty(p.mpv, "af", AudioChain(p.audio)); }
-void ApplyEffects(const Player &p) { SetProperty(p.mpv, "vf", VideoChain(p.effects)); }
+void ApplyEffects(const Player &p) { SetProperty(p.mpv, "vf", VideoChain(p.effects, CropChain(p))); }
 
 // Returns false when the helper should exit.
 bool RunCommand(Player &p, const std::string &line) {
@@ -257,6 +324,14 @@ bool RunCommand(Player &p, const std::string &line) {
         std::string mute;
         in >> mute;
         mpv_set_property_string(mpv, "mute", mute == "1" ? "yes" : "no");
+    } else if (verb == "track") {
+        std::string kind, id;
+        in >> kind >> id;
+        if (kind == "sub") {
+            mpv_set_property_string(mpv, "sid", id.c_str());
+        } else {
+            mpv_set_property_string(mpv, "aid", id.c_str());
+        }
     } else if (verb == "step") {
         // One video frame forward or back. mpv pauses playback when it steps.
         std::string direction;
@@ -264,10 +339,14 @@ bool RunCommand(Player &p, const std::string &line) {
         const char *cmd[] = {direction == "back" ? "frame-back-step" : "frame-step", nullptr};
         mpv_command_async(mpv, 0, cmd);
     } else if (verb == "zoom") {
-        // Zoom is a log2 factor, so 0 is no zoom and 1 is double size.
-        std::string level;
-        in >> level;
-        mpv_set_property_string(mpv, "video-zoom", level.c_str());
+        // Level is a log2 factor (0 = 100%, 1 = 200%). Focus x and y are 0 to 1 across the picture.
+        double level = 0, fx = 0.5, fy = 0.5;
+        in >> level >> fx >> fy;
+        p.zoomLevel = level;
+        p.focusX = std::clamp(fx, 0.0, 1.0);
+        p.focusY = std::clamp(fy, 0.0, 1.0);
+        mpv_set_property_string(mpv, "video-zoom", Num(std::min(level, 0.0)).c_str());
+        ApplyEffects(p);
     } else if (verb == "size") {
         int w = 0, h = 0;
         in >> w >> h;
