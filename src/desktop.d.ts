@@ -19,7 +19,22 @@ type MpvCommand =
   | { type: 'seek'; seconds: number }
   | { type: 'rate'; rate: number }
   | { type: 'volume'; volume: number }
-  | { type: 'mute'; muted: boolean };
+  | { type: 'mute'; muted: boolean }
+  | { type: 'audio'; gains: number[]; preamp: number; bass: boolean; pan: number }
+  | { type: 'visualizer'; mode: 'off' | 'bars' | 'wave' | 'spectrum'; theme: 'amber' | 'cyber' | 'emerald' | 'ice' }
+  | {
+      type: 'effects';
+      brightness: number;
+      contrast: number;
+      saturation: number;
+      hue: number;
+      invert: number;
+      sepia: number;
+      grayscale: number;
+      blur: number;
+      flip: boolean;
+    }
+  | { type: 'aspect'; ratio: number; fill: boolean };
 
 interface LuminDesktop {
   onMenuCommand(callback: (id: string) => void): () => void;

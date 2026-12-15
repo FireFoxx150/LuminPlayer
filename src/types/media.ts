@@ -46,7 +46,7 @@ export interface AudioSettings {
   preamp: number;           // 0.5 to 2.0 (2.0 = 200% VLC overdrive)
   bassBoost: boolean;       // +6dB low shelf
   spatialStereo: number;    // -1.0 (left) to 1.0 (right), 0 is centered
-  visualizerMode: 'bars' | 'wave' | 'circle' | 'off';
+  visualizerMode: 'bars' | 'wave' | 'spectrum' | 'off';
   visualizerTheme: 'amber' | 'cyber' | 'emerald' | 'ice';
   isEqEnabled: boolean;
 }

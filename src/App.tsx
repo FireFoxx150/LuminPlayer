@@ -469,7 +469,6 @@ export default function App() {
         onClose={() => setIsEqualizerOpen(false)}
         audioSettings={audioSettings}
         onUpdateAudioSettings={(s) => setAudioSettings((prev) => ({ ...prev, ...s }))}
-        isPlaying={true}
       />
 
       <SubtitleManagerModal

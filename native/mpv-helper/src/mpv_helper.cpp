@@ -2,16 +2,24 @@
 //
 // Runs libmpv in its own process, so mpv's ffmpeg never shares memory with Electron's.
 //   usage: mpv_helper <width> <height>   (frames are scaled and letterboxed to this size)
-//   stdin  (one command per line): load <path> | play | pause | seek <seconds> | rate <x>
-//                                  volume <0-200> | mute <0|1> | quit
+//   stdin  (one command per line):
+//     load <path>                      play | pause
+//     seek <seconds>                   rate <x>          volume <0-200>        mute <0|1>
+//     audio <g0..g9> <preamp> <bass 0|1> <pan>          equalizer, preamp, bass boost, balance
+//     visualizer <off|bars|wave|spectrum> <amber|cyber|emerald|ice>   (audio-only files)
+//     effects <brightness> <contrast> <saturation> <hue> <invert> <sepia> <grayscale> <blur> <flipH 0|1>
+//     aspect <ratio or 0 for auto> <fill 0|1>
+//     quit
+//   Filter graphs are built here from numbers and fixed names only. The renderer never sends
+//   filter text, because ffmpeg filters such as amovie can read arbitrary files.
 //   stdout: raw RGBA frames, width*height*4 bytes each, written when mpv has a new picture.
-//   stderr: one line per event: "EVT {json}" (time-pos, duration, pause, volume, mute, speed,
-//           file-loaded, end-file, ready) and "LOG ..." for diagnostics.
+//   stderr: one line per event: "EVT {json}", and "LOG ..." for diagnostics.
 #include <mpv/client.h>
 #include <mpv/render.h>
 
 #include <chrono>
 #include <clocale>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +52,11 @@ void Event(const std::string &json) {
     std::fflush(stderr);
 }
 
+void Log(const std::string &text) {
+    std::fprintf(stderr, "LOG %s\n", text.c_str());
+    std::fflush(stderr);
+}
+
 void Observe(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
@@ -55,11 +68,12 @@ void Observe(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "height", MPV_FORMAT_INT64);
 }
 
-void HandleEvents(mpv_handle *mpv) {
+void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
     for (;;) {
         mpv_event *ev = mpv_wait_event(mpv, 0);
         if (ev->event_id == MPV_EVENT_NONE) break;
         if (ev->event_id == MPV_EVENT_FILE_LOADED) {
+            on_file_loaded(mpv);
             Event("{\"event\":\"file-loaded\"}");
         } else if (ev->event_id == MPV_EVENT_END_FILE) {
             const mpv_event_end_file *end = static_cast<mpv_event_end_file *>(ev->data);
@@ -90,8 +104,127 @@ void HandleEvents(mpv_handle *mpv) {
     }
 }
 
+// ---- Filter state: numbers and fixed names in, filter graphs out ----
+
+const int kBandFrequencies[10] = {32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+const char *kThemeColors[][2] = {{"amber", "0xffb020"}, {"cyber", "0xff3cd0"}, {"emerald", "0x30e0a0"}, {"ice", "0x70d8ff"}};
+
+struct Audio {
+    double gains[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    double preamp = 1.0;
+    bool bass = false;
+    double pan = 0.0;
+};
+
+struct Effects {
+    double brightness = 100, contrast = 100, saturation = 100, hue = 0;
+    double invert = 0, sepia = 0, grayscale = 0, blur = 0;
+    bool flip = false;
+};
+
+struct Player {
+    mpv_handle *mpv = nullptr;
+    int width = 0, height = 0;
+    Audio audio;
+    Effects effects;
+    std::string visualizer = "off";
+    std::string theme = "amber";
+};
+
+std::string Num(double value) {
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(4);
+    out << value;
+    return out.str();
+}
+
+std::string Join(const std::vector<std::string> &items, const char *separator) {
+    std::string out;
+    for (const std::string &item : items) {
+        if (!out.empty()) out += separator;
+        out += item;
+    }
+    return out;
+}
+
+std::string LavfiChain(const std::vector<std::string> &filters) {
+    return filters.empty() ? std::string() : "lavfi=[" + Join(filters, ",") + "]";
+}
+
+void SetProperty(mpv_handle *mpv, const char *name, const std::string &value) {
+    int rc = mpv_set_property_string(mpv, name, value.c_str());
+    if (rc < 0) Log(std::string("could not set ") + name + ": " + mpv_error_string(rc));
+}
+
+std::string AudioChain(const Audio &a) {
+    std::vector<std::string> filters;
+    for (int i = 0; i < 10; ++i) {
+        if (std::fabs(a.gains[i]) < 0.01) continue;
+        filters.push_back("equalizer=f=" + std::to_string(kBandFrequencies[i]) + ":width_type=o:width=1:g=" + Num(a.gains[i]));
+    }
+    if (a.bass) filters.push_back("bass=f=80:g=6");
+    if (std::fabs(a.pan) > 0.001) {
+        filters.push_back("aformat=channel_layouts=stereo");
+        filters.push_back("stereotools=balance_out=" + Num(a.pan));
+    }
+    if (std::fabs(a.preamp - 1.0) > 0.001) filters.push_back("volume=" + Num(a.preamp));
+    return LavfiChain(filters);
+}
+
+std::string VideoChain(const Effects &e) {
+    std::vector<std::string> filters;
+    // CSS-style brightness and contrast, then invert, as one per-channel lookup.
+    if (e.brightness != 100 || e.contrast != 100 || e.invert > 0) {
+        double b = e.brightness / 100.0, c = e.contrast / 100.0, k = e.invert / 100.0;
+        std::string expr = "((val*" + Num(b) + "-128)*" + Num(c) + "+128)*(1-2*" + Num(k) + ")+255*" + Num(k);
+        filters.push_back("lutrgb=r=" + expr + ":g=" + expr + ":b=" + expr);
+    }
+    if (e.sepia > 0) {
+        double s = e.sepia / 100.0;
+        filters.push_back("colorchannelmixer=rr=" + Num(1 - s + 0.393 * s) + ":rg=" + Num(0.769 * s) + ":rb=" + Num(0.189 * s) +
+                          ":gr=" + Num(0.349 * s) + ":gg=" + Num(1 - s + 0.686 * s) + ":gb=" + Num(0.168 * s) +
+                          ":br=" + Num(0.272 * s) + ":bg=" + Num(0.534 * s) + ":bb=" + Num(1 - s + 0.131 * s));
+    }
+    if (e.hue != 0 || e.saturation != 100 || e.grayscale > 0) {
+        double saturation = (e.saturation / 100.0) * (1 - e.grayscale / 100.0);
+        filters.push_back("hue=h=" + Num(e.hue) + ":s=" + Num(saturation));
+    }
+    if (e.blur > 0) filters.push_back("gblur=sigma=" + Num(e.blur));
+    if (e.flip) filters.push_back("hflip");
+    return LavfiChain(filters);
+}
+
+std::string VisualizerGraph(const Player &p) {
+    if (p.visualizer == "off") return "";
+    std::string color = "0xffb020";
+    for (auto &entry : kThemeColors) {
+        if (p.theme == entry[0]) color = entry[1];
+    }
+    const std::string size = std::to_string(p.width) + "x" + std::to_string(p.height);
+    if (p.visualizer == "bars") return "[aid1]asplit[ao][vis];[vis]showfreqs=s=" + size + ":mode=bar:fscale=log:colors=" + color + "|" + color + "[vo]";
+    if (p.visualizer == "wave") return "[aid1]asplit[ao][vis];[vis]showwaves=s=" + size + ":mode=cline:colors=" + color + "[vo]";
+    return "[aid1]asplit[ao][vis];[vis]showspectrum=s=" + size + ":mode=combined:color=intensity:scale=log:legend=0[vo]";
+}
+
+bool HasVideo(mpv_handle *mpv) {
+    char *vid = mpv_get_property_string(mpv, "vid");
+    bool present = vid && std::strcmp(vid, "no") != 0;
+    mpv_free(vid);
+    return present;
+}
+
+// The visualizer only replaces the picture for audio-only files; video keeps its own picture.
+void ApplyVisualizer(const Player &p) {
+    SetProperty(p.mpv, "lavfi-complex", HasVideo(p.mpv) ? std::string() : VisualizerGraph(p));
+}
+
+void ApplyAudio(const Player &p) { SetProperty(p.mpv, "af", AudioChain(p.audio)); }
+void ApplyEffects(const Player &p) { SetProperty(p.mpv, "vf", VideoChain(p.effects)); }
+
 // Returns false when the helper should exit.
-bool RunCommand(mpv_handle *mpv, const std::string &line) {
+bool RunCommand(Player &p, const std::string &line) {
+    mpv_handle *mpv = p.mpv;
     std::istringstream in(line);
     std::string verb;
     in >> verb;
@@ -122,10 +255,57 @@ bool RunCommand(mpv_handle *mpv, const std::string &line) {
         std::string mute;
         in >> mute;
         mpv_set_property_string(mpv, "mute", mute == "1" ? "yes" : "no");
+    } else if (verb == "audio") {
+        for (double &gain : p.audio.gains) in >> gain;
+        in >> p.audio.preamp;
+        int bass = 0;
+        in >> bass >> p.audio.pan;
+        if (!in) {
+            Log("bad audio command");
+            return true;
+        }
+        p.audio.bass = bass != 0;
+        ApplyAudio(p);
+    } else if (verb == "visualizer") {
+        std::string mode, theme;
+        in >> mode >> theme;
+        if (mode != "off" && mode != "bars" && mode != "wave" && mode != "spectrum") {
+            Log("unknown visualizer: " + mode);
+            return true;
+        }
+        p.visualizer = mode;
+        p.theme = theme;
+        ApplyVisualizer(p);
+    } else if (verb == "effects") {
+        Effects &e = p.effects;
+        int flip = 0;
+        in >> e.brightness >> e.contrast >> e.saturation >> e.hue >> e.invert >> e.sepia >> e.grayscale >> e.blur >> flip;
+        if (!in) {
+            Log("bad effects command");
+            return true;
+        }
+        e.flip = flip != 0;
+        ApplyEffects(p);
+    } else if (verb == "aspect") {
+        double ratio = 0;
+        int fill = 0;
+        in >> ratio >> fill;
+        if (!in || ratio < 0) {
+            Log("bad aspect command");
+            return true;
+        }
+        SetProperty(mpv, "video-aspect-override", ratio > 0 ? Num(ratio) : std::string("-1"));
+        SetProperty(mpv, "panscan", fill ? "1" : "0");
     } else {
-        std::fprintf(stderr, "LOG unknown command: %s\n", line.c_str());
+        Log("unknown command: " + line);
     }
     return true;
+}
+
+Player *g_player = nullptr;
+
+void OnFileLoaded(mpv_handle *) {
+    if (g_player) ApplyVisualizer(*g_player);
 }
 
 }  // namespace
@@ -158,12 +338,19 @@ int main(int argc, char **argv) {
     mpv_render_context *render = nullptr;
     if (mpv_render_context_create(&render, mpv, init) < 0) return 5;
 
+    Player player;
+    player.mpv = mpv;
+    player.width = width;
+    player.height = height;
+    g_player = &player;
+
     std::thread(ReadCommands).detach();
     Event("{\"event\":\"ready\"}");
 
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
     const size_t stride = static_cast<size_t>(width) * 4;
     bool running = true;
+    auto lastFrame = std::chrono::steady_clock::now();
     while (running) {
         std::deque<std::string> commands;
         {
@@ -171,14 +358,19 @@ int main(int argc, char **argv) {
             commands.swap(g_commands);
         }
         for (const std::string &line : commands) {
-            if (!RunCommand(mpv, line)) {
+            if (!RunCommand(player, line)) {
                 running = false;
                 break;
             }
         }
-        HandleEvents(mpv);
+        HandleEvents(mpv, OnFileLoaded);
 
-        if (mpv_render_context_update(render) & MPV_RENDER_UPDATE_FRAME) {
+        // Frames are sent at most about 30 times a second. A visualizer can produce more, and each
+        // frame is a full copy over the pipe; mpv keeps the newest picture until we ask for it.
+        const auto now = std::chrono::steady_clock::now();
+        const bool due = now - lastFrame >= std::chrono::milliseconds(33);
+        if (due && (mpv_render_context_update(render) & MPV_RENDER_UPDATE_FRAME)) {
+            lastFrame = now;
             int size[2] = {width, height};
             char format[] = "rgb0";
             mpv_render_param params[] = {
@@ -199,6 +391,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    g_player = nullptr;
     mpv_render_context_free(render);
     mpv_terminate_destroy(mpv);
     return 0;

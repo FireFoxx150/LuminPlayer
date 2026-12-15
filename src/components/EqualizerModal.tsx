@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { ISO_FREQUENCIES, EQUALIZER_PRESETS, audioEngine } from '../services/audioEngine';
 import { AudioSettings } from '../types/media';
-import { AudioVisualizer } from './AudioVisualizer';
 import { Sliders, Volume2, RotateCcw, Zap, Music2, Eye } from 'lucide-react';
 
 interface EqualizerModalProps {
@@ -9,7 +8,6 @@ interface EqualizerModalProps {
   onClose: () => void;
   audioSettings: AudioSettings;
   onUpdateAudioSettings: (settings: Partial<AudioSettings>) => void;
-  isPlaying: boolean;
 }
 
 export const EqualizerModal: React.FC<EqualizerModalProps> = ({
@@ -17,7 +15,6 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   onClose,
   audioSettings,
   onUpdateAudioSettings,
-  isPlaying,
 }) => {
   const [currentGains, setCurrentGains] = useState<number[]>(() => audioEngine.getCurrentGains());
   const [selectedPreset, setSelectedPreset] = useState<string>('flat');
@@ -103,19 +100,6 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             >
               ✕
             </button>
-          </div>
-        </div>
-
-        {/* Live Mini Visualizer Ribbon */}
-        <div className="h-14 bg-black/40 border-b border-slate-800/60 relative overflow-hidden">
-          <AudioVisualizer
-            mode={audioSettings.visualizerMode === 'off' ? 'bars' : audioSettings.visualizerMode}
-            theme={audioSettings.visualizerTheme}
-            isPlaying={isPlaying}
-            className="opacity-70"
-          />
-          <div className="absolute top-2 right-4 text-xs uppercase font-mono text-slate-400/80 tracking-wider">
-            Realtime 60fps Audio Analysis
           </div>
         </div>
 
@@ -286,7 +270,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                {(['bars', 'wave', 'circle', 'off'] as const).map((m) => (
+                {(['bars', 'wave', 'spectrum', 'off'] as const).map((m) => (
                   <button
                     key={m}
                     onClick={() => onUpdateAudioSettings({ visualizerMode: m })}

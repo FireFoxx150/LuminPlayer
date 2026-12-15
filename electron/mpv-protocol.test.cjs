@@ -33,6 +33,46 @@ describe('formatCommand', () => {
   });
 });
 
+describe('formatCommand for audio, visualizer, effects and aspect', () => {
+  const flat = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  test('formats the audio chain state', () => {
+    expect(formatCommand({ type: 'audio', gains: flat, preamp: 1, bass: false, pan: 0 }))
+      .toBe('audio 0 0 0 0 0 0 0 0 0 0 1 0 0');
+    expect(formatCommand({ type: 'audio', gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, -3], preamp: 1.05, bass: true, pan: -0.5 }))
+      .toBe('audio 6 5 4 2 0 0 0 0 0 -3 1.05 1 -0.5');
+  });
+
+  test('rejects audio values that are out of range or malformed', () => {
+    expect(() => formatCommand({ type: 'audio', gains: [0, 0, 0], preamp: 1, bass: false, pan: 0 })).toThrow();
+    expect(() => formatCommand({ type: 'audio', gains: [13, ...flat.slice(1)], preamp: 1, bass: false, pan: 0 })).toThrow();
+    expect(() => formatCommand({ type: 'audio', gains: flat, preamp: 3, bass: false, pan: 0 })).toThrow();
+    expect(() => formatCommand({ type: 'audio', gains: flat, preamp: 1, bass: 1, pan: 0 })).toThrow();
+    expect(() => formatCommand({ type: 'audio', gains: flat, preamp: 1, bass: false, pan: 2 })).toThrow();
+  });
+
+  test('accepts only known visualizer modes and themes', () => {
+    expect(formatCommand({ type: 'visualizer', mode: 'spectrum', theme: 'ice' })).toBe('visualizer spectrum ice');
+    expect(() => formatCommand({ type: 'visualizer', mode: 'circle', theme: 'ice' })).toThrow();
+    expect(() => formatCommand({ type: 'visualizer', mode: 'bars', theme: 'neon' })).toThrow();
+  });
+
+  test('formats effects and rejects out-of-range values', () => {
+    const base = { type: 'effects', brightness: 100, contrast: 100, saturation: 100, hue: 0, invert: 0, sepia: 0, grayscale: 0, blur: 0, flip: false };
+    expect(formatCommand(base)).toBe('effects 100 100 100 0 0 0 0 0 0');
+    expect(formatCommand({ ...base, grayscale: 100, flip: true })).toBe('effects 100 100 100 0 0 0 100 0 1');
+    expect(() => formatCommand({ ...base, hue: 400 })).toThrow();
+    expect(() => formatCommand({ ...base, blur: 11 })).toThrow();
+    expect(() => formatCommand({ ...base, flip: 'yes' })).toThrow();
+  });
+
+  test('formats aspect and refuses bad input', () => {
+    expect(formatCommand({ type: 'aspect', ratio: 1.7778, fill: false })).toBe('aspect 1.7778 0');
+    expect(formatCommand({ type: 'aspect', ratio: 0, fill: true })).toBe('aspect 0 1');
+    expect(() => formatCommand({ type: 'aspect', ratio: -1, fill: false })).toThrow();
+  });
+});
+
 describe('parseLine', () => {
   test('parses events and logs', () => {
     expect(parseLine('EVT {"event":"time-pos","value":4.5}')).toEqual({ kind: 'event', event: 'time-pos', value: 4.5 });

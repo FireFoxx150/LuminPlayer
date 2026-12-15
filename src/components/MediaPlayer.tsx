@@ -7,7 +7,7 @@ import {
   PlaybackState,
 } from '../types/media';
 import { audioEngine } from '../services/audioEngine';
-import { mpvVideo } from '../services/mpvVideo';
+import { mpvVideo, sendMpv } from '../services/mpvVideo';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
 import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
@@ -18,7 +18,6 @@ import {
   saveResumePosition,
 } from '../services/resumePositions';
 import { SubtitleOverlay } from './SubtitleOverlay';
-import { AudioVisualizer } from './AudioVisualizer';
 import {
   Play,
   Pause,
@@ -69,6 +68,19 @@ interface MediaPlayerProps {
   seekToRef?: React.MutableRefObject<((time: number) => void) | null>;
   keyBindings: KeyBindings;
   onResetVideoEffects: () => void;
+}
+
+// mpv applies the aspect ratio itself; 0 means the picture's own ratio.
+function aspectRatioValue(aspect: VideoEffects['aspectRatio']): number {
+  switch (aspect) {
+    case '16:9': return 16 / 9;
+    case '4:3': return 4 / 3;
+    case '21:9': return 21 / 9;
+    case '1.85:1': return 1.85;
+    case '2.35:1': return 2.35;
+    case '1:1': return 1;
+    default: return 0;
+  }
 }
 
 export const MediaPlayer: React.FC<MediaPlayerProps> = ({
@@ -126,6 +138,33 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     return () => mpvVideo.attachCanvas(null);
   }, []);
 
+  // Equalizer, visualizer, picture effects and aspect run in mpv. The settings are sent on start and on change.
+  useEffect(() => {
+    audioEngine.sync();
+  }, []);
+  useEffect(() => {
+    sendMpv({ type: 'visualizer', mode: audioSettings.visualizerMode, theme: audioSettings.visualizerTheme });
+  }, [audioSettings.visualizerMode, audioSettings.visualizerTheme]);
+  useEffect(() => {
+    sendMpv({
+      type: 'effects',
+      brightness: videoEffects.brightness,
+      contrast: videoEffects.contrast,
+      saturation: videoEffects.saturation,
+      hue: videoEffects.hue,
+      invert: videoEffects.invert,
+      sepia: videoEffects.sepia,
+      grayscale: videoEffects.grayscale,
+      blur: videoEffects.blur,
+      flip: videoEffects.flipH,
+    });
+    sendMpv({
+      type: 'aspect',
+      ratio: aspectRatioValue(videoEffects.aspectRatio),
+      fill: videoEffects.aspectRatio === 'fill',
+    });
+  }, [videoEffects]);
+
   // OSD (On-Screen Display) Banner State
   const [osdMessage, setOsdMessage] = useState<string | null>(null);
   const [osdIcon, setOsdIcon] = useState<string>('info');
@@ -164,8 +203,6 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-
-    audioEngine.resume();
 
     if (video.paused) {
       video.play().then(() => {
@@ -775,31 +812,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     currentTrack?.subtitleTracks.find((t) => t.id === subtitleSettings.selectedTrackId) ||
     currentTrack?.subtitleTracks[0];
 
-  // CSS Filter String for Video Effects
-  const videoFilterStyle = `brightness(${videoEffects.brightness}%) contrast(${videoEffects.contrast}%) saturate(${videoEffects.saturation}%) hue-rotate(${videoEffects.hue}deg) invert(${videoEffects.invert}%) sepia(${videoEffects.sepia}%) grayscale(${videoEffects.grayscale}%) blur(${videoEffects.blur}px)`;
-
-  // Video transform for rotation and horizontal flip
-  const videoTransformStyle = `rotate(${videoEffects.rotate}deg) ${videoEffects.flipH ? 'scaleX(-1)' : ''}`;
-
-  // Aspect ratio class
-  const aspectRatioClass =
-    videoEffects.aspectRatio === '16:9'
-      ? 'aspect-video object-cover'
-      : videoEffects.aspectRatio === '4:3'
-      ? 'aspect-4/3 object-cover'
-      : videoEffects.aspectRatio === '21:9'
-      ? 'aspect-[21/9] object-cover'
-      : videoEffects.aspectRatio === '1.85:1'
-      ? 'aspect-[1.85/1] object-cover'
-      : videoEffects.aspectRatio === '2.35:1'
-      ? 'aspect-[2.35/1] object-cover'
-      : videoEffects.aspectRatio === '1:1'
-      ? 'aspect-square object-cover'
-      : videoEffects.aspectRatio === 'fill'
-      ? 'w-full h-full object-fill'
-      : videoEffects.aspectRatio === 'fit'
-      ? 'w-full h-full object-contain'
-      : 'w-full h-full object-contain';
+  // Rotation stays a CSS transform on the frame canvas; mpv cannot rotate its fixed-size frame.
+  const videoTransformStyle = `rotate(${videoEffects.rotate}deg)`;
 
   // Scrub bar hover handler
   const handleScrubMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -889,30 +903,22 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden cursor-pointer"
         onClick={togglePlay}
       >
-        {/* Frames from the mpv helper process are drawn into this canvas */}
+        {/* Frames from the mpv helper process are drawn into this canvas (also the audio visualizer) */}
         <canvas
           ref={frameCanvasRef}
-          className={`${
-            currentTrack?.type === 'audio' ? 'hidden' : 'max-h-full max-w-full'
-          } ${aspectRatioClass} transition-transform duration-200`}
-          style={{
-            filter: videoFilterStyle,
-            transform: videoTransformStyle,
-          }}
+          className={
+            currentTrack?.type === 'audio'
+              ? audioSettings.visualizerMode === 'off'
+                ? 'hidden'
+                : 'absolute inset-0 w-full h-full object-cover opacity-40 pointer-events-none'
+              : 'max-h-full max-w-full'
+          }
+          style={{ transform: videoTransformStyle }}
         />
 
         {/* Audio Mode Graphic (Vinyl record + Ambient Spectrum) */}
         {currentTrack?.type === 'audio' && (
           <div className="relative flex flex-col items-center justify-center gap-6 p-6 z-10 w-full max-w-2xl text-center">
-            {/* Visualizer Ambient Backdrop */}
-            <div className="absolute inset-0 -z-10 flex items-center justify-center opacity-40">
-              <AudioVisualizer
-                mode={audioSettings.visualizerMode === 'off' ? 'circle' : audioSettings.visualizerMode}
-                theme={audioSettings.visualizerTheme}
-                isPlaying={isPlaying}
-              />
-            </div>
-
             {/* Vinyl Record */}
             <div className="relative group">
               <div

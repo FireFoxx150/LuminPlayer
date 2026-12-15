@@ -56,7 +56,7 @@ export const VideoEffectsModal: React.FC<VideoEffectsModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-semibold text-white tracking-tight">Video Effects & Geometry</h2>
-              <p className="text-xs text-slate-400">VLC real-time CSS hardware filters, rotation & aspect ratios</p>
+              <p className="text-xs text-slate-400">VLC-style real-time filters, rotation & aspect ratios</p>
             </div>
           </div>
 

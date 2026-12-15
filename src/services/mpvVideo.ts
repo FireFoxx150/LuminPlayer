@@ -217,6 +217,11 @@ class MpvVideo {
 
 export const mpvVideo = new MpvVideo();
 
+// Sends a command straight to the helper, for settings that are not tied to the element.
+export function sendMpv(command: MpvCommand): void {
+  window.luminDesktop?.mpv.command(command);
+}
+
 // Receive frames and events from the helper process, once, when the desktop bridge is present.
 const bridge = window.luminDesktop?.mpv;
 if (bridge) {

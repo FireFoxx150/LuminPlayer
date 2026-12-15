@@ -4,6 +4,15 @@
 const SPEED_MIN = 0.25;
 const SPEED_MAX = 4;
 const VOLUME_MAX = 200;
+const EQ_GAIN_MAX = 12;
+const PREAMP_MIN = 0.1;
+const PREAMP_MAX = 2.5;
+const VISUALIZER_MODES = ['off', 'bars', 'wave', 'spectrum'];
+const VISUALIZER_THEMES = ['amber', 'cyber', 'emerald', 'ice'];
+
+function finiteIn(value, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
 
 function formatCommand(command) {
   if (!command || typeof command !== 'object') throw new Error('command must be an object');
@@ -38,6 +47,38 @@ function formatCommand(command) {
     }
     case 'mute':
       return `mute ${command.muted ? 1 : 0}`;
+    case 'audio': {
+      const { gains, preamp, bass, pan } = command;
+      if (!Array.isArray(gains) || gains.length !== 10 || !gains.every((g) => finiteIn(g, -EQ_GAIN_MAX, EQ_GAIN_MAX))) {
+        throw new Error('audio needs ten band gains from -12 to 12');
+      }
+      if (!finiteIn(preamp, PREAMP_MIN, PREAMP_MAX)) throw new Error('preamp out of range');
+      if (typeof bass !== 'boolean') throw new Error('bass must be a boolean');
+      if (!finiteIn(pan, -1, 1)) throw new Error('pan out of range');
+      return `audio ${gains.join(' ')} ${preamp} ${bass ? 1 : 0} ${pan}`;
+    }
+    case 'visualizer': {
+      if (!VISUALIZER_MODES.includes(command.mode)) throw new Error('unknown visualizer mode');
+      if (!VISUALIZER_THEMES.includes(command.theme)) throw new Error('unknown visualizer theme');
+      return `visualizer ${command.mode} ${command.theme}`;
+    }
+    case 'effects': {
+      const e = command;
+      if (!finiteIn(e.brightness, 0, 300) || !finiteIn(e.contrast, 0, 300) || !finiteIn(e.saturation, 0, 300)) {
+        throw new Error('effects: brightness, contrast and saturation out of range');
+      }
+      if (!finiteIn(e.hue, 0, 360) || !finiteIn(e.invert, 0, 100) || !finiteIn(e.sepia, 0, 100)
+        || !finiteIn(e.grayscale, 0, 100) || !finiteIn(e.blur, 0, 10)) {
+        throw new Error('effects: hue, invert, sepia, grayscale or blur out of range');
+      }
+      if (typeof e.flip !== 'boolean') throw new Error('effects: flip must be a boolean');
+      return `effects ${e.brightness} ${e.contrast} ${e.saturation} ${e.hue} ${e.invert} ${e.sepia} ${e.grayscale} ${e.blur} ${e.flip ? 1 : 0}`;
+    }
+    case 'aspect': {
+      if (!finiteIn(command.ratio, 0, 100)) throw new Error('aspect ratio out of range');
+      if (typeof command.fill !== 'boolean') throw new Error('aspect fill must be a boolean');
+      return `aspect ${command.ratio} ${command.fill ? 1 : 0}`;
+    }
     default:
       throw new Error(`unknown command type: ${command.type}`);
   }
@@ -59,4 +100,4 @@ function parseLine(line) {
   return null;
 }
 
-module.exports = { formatCommand, parseLine, SPEED_MIN, SPEED_MAX, VOLUME_MAX };
+module.exports = { formatCommand, parseLine, SPEED_MIN, SPEED_MAX, VOLUME_MAX, VISUALIZER_MODES, VISUALIZER_THEMES };
