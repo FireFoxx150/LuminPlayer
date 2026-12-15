@@ -6,9 +6,30 @@ interface NowPlaying {
   duration: number; // seconds
 }
 
+// Events from the mpv helper process. Each property event carries the new value.
+type MpvEvent =
+  | { event: 'ready' | 'file-loaded' | 'exit'; code?: number }
+  | { event: 'end-file'; reason: 'eof' | 'stop' | 'quit' | 'error' | 'redirect' | 'unknown' }
+  | { event: 'time-pos' | 'duration' | 'volume' | 'speed' | 'width' | 'height'; value: number }
+  | { event: 'pause' | 'mute'; value: boolean };
+
+type MpvCommand =
+  | { type: 'load'; path: string }
+  | { type: 'play' | 'pause' | 'quit' }
+  | { type: 'seek'; seconds: number }
+  | { type: 'rate'; rate: number }
+  | { type: 'volume'; volume: number }
+  | { type: 'mute'; muted: boolean };
+
 interface LuminDesktop {
   onMenuCommand(callback: (id: string) => void): () => void;
   setNowPlaying(info: NowPlaying): void;
+  mpv: {
+    command(command: MpvCommand): void;
+    onFrame(callback: (width: number, height: number, pixels: Uint8Array<ArrayBuffer>) => void): void;
+    onEvent(callback: (event: MpvEvent) => void): void;
+  };
+  getPathForFile(file: File): string;
 }
 
 interface Window {

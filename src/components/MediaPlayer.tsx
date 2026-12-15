@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import type Hls from 'hls.js';
 import {
   MediaItem,
   SubtitleSettings,
@@ -8,6 +7,7 @@ import {
   PlaybackState,
 } from '../types/media';
 import { audioEngine } from '../services/audioEngine';
+import { mpvVideo } from '../services/mpvVideo';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
 import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
@@ -92,8 +92,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   onResetVideoEffects,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const hlsRef = useRef<Hls | null>(null);
   const controlsTimeoutRef = useRef<number | null>(null);
 
   // Playback state
@@ -118,6 +118,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const [showStats, setShowStats] = useState(false);
   const [statsSnapshot, setStatsSnapshot] = useState<StatsSnapshot | null>(null);
   const lastResumeSaveRef = useRef(0);
+
+  // Playback runs in the mpv helper. The mpv stand-in takes the element's place and draws into the frame canvas.
+  useEffect(() => {
+    videoRef.current = mpvVideo as unknown as HTMLVideoElement;
+    mpvVideo.attachCanvas(frameCanvasRef.current);
+    return () => mpvVideo.attachCanvas(null);
+  }, []);
 
   // OSD (On-Screen Display) Banner State
   const [osdMessage, setOsdMessage] = useState<string | null>(null);
@@ -217,18 +224,10 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     const video = videoRef.current;
     if (!video) return;
     
-    // If volume is between 0 and 1, normal volume
-    // If volume is above 1, we utilize Web Audio Preamp for up to 200% VLC overdrive!
+    // mpv applies volume up to 200% (VLC-style overdrive)
     const clamped = Math.max(0, Math.min(2.0, newVol));
     setVolume(clamped);
-
-    if (clamped <= 1.0) {
-      video.volume = clamped;
-      audioEngine.setPreamp(1.0);
-    } else {
-      video.volume = 1.0;
-      audioEngine.setPreamp(clamped);
-    }
+    video.volume = clamped;
 
     if (clamped === 0) {
       setIsMuted(true);
@@ -313,6 +312,10 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const takeScreenshot = useCallback(() => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return;
+    if (!(video instanceof HTMLVideoElement)) {
+      showOsd('Snapshots are not available with mpv playback yet', 'camera');
+      return;
+    }
 
     try {
       const canvas = document.createElement('canvas');
@@ -449,85 +452,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       return;
     }
 
-    // Reset previous Hls instance
-    if (hlsRef.current) {
-      hlsRef.current.destroy();
-      hlsRef.current = null;
-    }
-
-    let cancelled = false;
-    const isHls = currentTrack.src.includes('.m3u8') || currentTrack.type === 'stream';
-
-    const playNative = () => {
-      video.src = currentTrack.src;
-      video.load();
-      video.play().then(() => setIsPlaying(true)).catch(() => {});
-    };
-
-    const loadSource = async () => {
-      if (!isHls) {
-        playNative();
-        return;
-      }
-      // hls.js is loaded on demand so it stays out of the main bundle.
-      const loaded = await import('hls.js').catch(() => null);
-      if (cancelled) return;
-      if (!loaded) {
-        showOsd('Could not load the stream player', 'info');
-        return;
-      }
-      const Hls = loaded.default;
-
-      if (!Hls.isSupported()) {
-        playNative();
-        return;
-      }
-
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-      });
-      hlsRef.current = hls;
-      hls.loadSource(currentTrack.src);
-      hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().then(() => setIsPlaying(true)).catch(() => {});
-      });
-
-      hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad();
-              break;
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              hls.recoverMediaError();
-              break;
-            default:
-              hls.destroy();
-              break;
-          }
-        }
-      });
-    };
-
-    loadSource();
-
-    // Connect Web Audio API graph
-    audioEngine.attachMediaElement(video);
+    // mpv opens local files, HTTP and HLS streams alike.
+    video.src = currentTrack.src;
+    video.play().then(() => setIsPlaying(true)).catch(() => {});
     mediaSessionManager.updateMetadata(currentTrack);
 
     setLoopPointA(null);
     setLoopPointB(null);
-
-    return () => {
-      cancelled = true;
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-    };
   }, [currentTrack]);
 
   // Desktop menu bar commands that belong to the player (see App.tsx for the others)
@@ -643,6 +574,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
 
     const handleEnded = () => {
       setIsPlaying(false);
+      mediaSessionManager.updatePlaybackState(false);
       // Finished files are forgotten, so they start over next time.
       saveResumePosition(video.currentSrc, video.duration, video.duration);
       onNextTrack();
@@ -652,8 +584,21 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       setIsFullscreen(!!document.fullscreenElement);
     };
 
+    const handleDuration = () => setDuration(video.duration || 0);
+    const handlePlay = () => {
+      setIsPlaying(true);
+      mediaSessionManager.updatePlaybackState(true);
+    };
+    const handlePauseState = () => {
+      setIsPlaying(false);
+      mediaSessionManager.updatePlaybackState(false);
+    };
+
     video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('durationchange', handleDuration);
+    video.addEventListener('play', handlePlay);
+    video.addEventListener('pause', handlePauseState);
     const bufferEvents = ['progress', 'emptied', 'loadedmetadata', 'loadeddata', 'canplaythrough', 'seeked'] as const;
     bufferEvents.forEach((name) => video.addEventListener(name, handleProgress));
     video.addEventListener('ended', handleEnded);
@@ -663,6 +608,9 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     return () => {
       video.removeEventListener('timeupdate', handleTimeUpdate);
       video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('durationchange', handleDuration);
+      video.removeEventListener('play', handlePlay);
+      video.removeEventListener('pause', handlePauseState);
       bufferEvents.forEach((name) => video.removeEventListener(name, handleProgress));
       video.removeEventListener('ended', handleEnded);
       video.removeEventListener('pause', handlePause);
@@ -941,15 +889,9 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden cursor-pointer"
         onClick={togglePlay}
       >
-        {/* Actual HTML5 Video Element */}
-        <video
-          ref={videoRef}
-          playsInline
-          crossOrigin="anonymous"
-          // Report the element's own state, so every way playback starts or stops reaches the desktop.
-          onPlay={() => mediaSessionManager.updatePlaybackState(true)}
-          onPause={() => mediaSessionManager.updatePlaybackState(false)}
-          onEnded={() => mediaSessionManager.updatePlaybackState(false)}
+        {/* Frames from the mpv helper process are drawn into this canvas */}
+        <canvas
+          ref={frameCanvasRef}
           className={`${
             currentTrack?.type === 'audio' ? 'hidden' : 'max-h-full max-w-full'
           } ${aspectRatioClass} transition-transform duration-200`}

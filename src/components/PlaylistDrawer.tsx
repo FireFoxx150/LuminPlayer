@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { MediaItem } from '../types/media';
 import { ListMusic, Plus, Globe, Shuffle, Repeat, Trash2, Search, Play, ArrowUp, ArrowDown, Film, Music, Radio, Download } from 'lucide-react';
 import { SAMPLE_MEDIA_LIBRARY } from '../data/sampleMedia';
+import { createLocalFileUrl } from '../services/localFiles';
 
 interface PlaylistDrawerProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
       const isVideo = ['mp4', 'mkv', 'webm', 'avi', 'mov', 'flv', 'wmv', 'm4v', 'ts'].includes(ext);
-      const objUrl = URL.createObjectURL(file);
+      const objUrl = createLocalFileUrl(file);
 
       return {
         id: `local-${Date.now()}-${idx}`,

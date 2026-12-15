@@ -4,6 +4,54 @@ const path = require('node:path');
 const { startMpris } = require('./mpris.cjs');
 const { isAllowedExternalUrl } = require('./external-url.cjs');
 const { sanitizeNowPlaying } = require('./now-playing.cjs');
+const { createMpvEngine } = require('./mpv-engine.cjs');
+const { isAllowedLoad } = require('./mpv-access.cjs');
+
+// Playback runs in a separate mpv helper process (native/mpv-helper); its frames are drawn by the renderer.
+const FRAME_WIDTH = 960;
+const FRAME_HEIGHT = 540;
+let mpvEngine = null;
+// Local paths the user picked in this session (reported by the preload). Playback never opens other files.
+const pickedLocalPaths = new Set();
+
+
+function helperPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'mpv_helper')
+    : path.join(__dirname, '..', 'native', 'mpv-helper', 'build', 'mpv_helper');
+}
+
+function startMpv(win) {
+  mpvEngine?.stop();
+  mpvEngine = createMpvEngine({
+    helperPath: helperPath(),
+    width: FRAME_WIDTH,
+    height: FRAME_HEIGHT,
+    onFrame: (pixels) => {
+      if (!win.isDestroyed()) win.webContents.send('mpv:frame', FRAME_WIDTH, FRAME_HEIGHT, pixels);
+    },
+    onEvent: (event) => {
+      if (!win.isDestroyed()) win.webContents.send('mpv:event', event);
+    },
+    onLog: (text) => console.warn('[mpv]', text),
+  });
+}
+
+ipcMain.on('file:picked', (_event, filePath) => {
+  if (typeof filePath === 'string' && path.isAbsolute(filePath)) pickedLocalPaths.add(filePath);
+});
+
+ipcMain.on('mpv:command', (_event, command) => {
+  if (command && command.type === 'load' && !isAllowedLoad(command.path, pickedLocalPaths)) {
+    console.warn('mpv load refused: not a picked file or http(s) URL');
+    return;
+  }
+  try {
+    mpvEngine?.send(command);
+  } catch (err) {
+    console.warn('mpv command rejected:', err.message);
+  }
+});
 
 // Hands a link to the OS only when it is web or mail; anything else is dropped.
 function openExternalSafely(url) {
@@ -90,6 +138,7 @@ function createWindow() {
 
   const indexFile = path.join(app.getAppPath(), 'dist', 'index.html');
   win.loadFile(indexFile);
+  startMpv(win);
 
   // Dropping a file onto the window must not navigate the window away from the player.
   win.webContents.on('will-navigate', (event, url) => {
@@ -135,6 +184,10 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  mpvEngine?.stop();
 });
 
 app.on('window-all-closed', () => {

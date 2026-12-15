@@ -14,7 +14,7 @@ import { naturalCompare } from './services/naturalSort';
 // or the browser keeps the whole file in memory until the page closes.
 function revokeBlobUrls(items: MediaItem[]): void {
   for (const item of items) {
-    if (item.src.startsWith('blob:')) URL.revokeObjectURL(item.src);
+    if (item.src.startsWith('blob:')) forgetLocalFile(item.src);
   }
 }
 import {
@@ -33,6 +33,7 @@ import { PlaylistDrawer } from './components/PlaylistDrawer';
 import { MediaInfoModal } from './components/MediaInfoModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { parseSubtitleFile } from './services/subtitleParser';
+import { createLocalFileUrl, forgetLocalFile } from './services/localFiles';
 import {
   Sliders,
   Subtitles,
@@ -301,7 +302,7 @@ export default function App() {
       } else {
         // Media file
         const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
-        const objUrl = URL.createObjectURL(file);
+        const objUrl = createLocalFileUrl(file);
         newMediaItems.push({
           id: `local-${Date.now()}-${Math.random()}`,
           title: file.name.replace(/\.[^/.]+$/, ''),
@@ -331,7 +332,7 @@ export default function App() {
       .map((file, idx) => {
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
-      const objUrl = URL.createObjectURL(file);
+      const objUrl = createLocalFileUrl(file);
       return {
         id: `file-${Date.now()}-${idx}`,
         title: file.name.replace(/\.[^/.]+$/, ''),

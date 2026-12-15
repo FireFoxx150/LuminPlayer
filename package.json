@@ -9,8 +9,9 @@
     "clean": "rm -rf dist release",
     "lint": "tsc --noEmit",
     "test": "bun test",
-    "desktop:dev": "vite build --mode electron && electron .",
-    "desktop:build": "vite build --mode electron && electron-builder --linux"
+    "native:mpv-helper": "node scripts/build-mpv-helper.cjs",
+    "desktop:dev": "node scripts/build-mpv-helper.cjs && vite build --mode electron && electron .",
+    "desktop:build": "node scripts/build-mpv-helper.cjs && vite build --mode electron && electron-builder --linux"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",
@@ -45,6 +46,12 @@
       "electron/**",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "native/mpv-helper/build/mpv_helper",
+        "to": "mpv_helper"
+      }
+    ],
     "icon": "public/icons/icon-512.png",
     "linux": {
       "target": [
@@ -55,6 +62,9 @@
       "synopsis": "Media player with equalizer and subtitles",
       "description": "Lumin Player plays local and streamed video and audio with a 10-band equalizer, subtitles, and keyboard shortcuts.",
       "maintainer": "Matthew Allwood <firefoxx.ms@gmail.com>"
+    },
+    "deb": {
+      "depends": ["libmpv2"]
     }
   }
 }
