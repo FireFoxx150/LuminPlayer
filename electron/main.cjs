@@ -27,8 +27,8 @@ function startMpv(win) {
     helperPath: helperPath(),
     width: FRAME_WIDTH,
     height: FRAME_HEIGHT,
-    onFrame: (pixels) => {
-      if (!win.isDestroyed()) win.webContents.send('mpv:frame', FRAME_WIDTH, FRAME_HEIGHT, pixels);
+    onFrame: (frameWidth, frameHeight, pixels) => {
+      if (!win.isDestroyed()) win.webContents.send('mpv:frame', frameWidth, frameHeight, pixels);
     },
     onEvent: (event) => {
       if (!win.isDestroyed()) win.webContents.send('mpv:event', event);

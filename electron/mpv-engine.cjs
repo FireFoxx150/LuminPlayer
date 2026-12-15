@@ -2,27 +2,54 @@
 const { spawn } = require('child_process');
 const { formatCommand, parseLine } = require('./mpv-protocol.cjs');
 
+const MAX_FRAME_WIDTH = 3840;
+const MAX_FRAME_HEIGHT = 2160;
+const HEADER_BYTES = 8;
+
+// Takes exactly `count` bytes off the front of the queued chunks, or null if not enough have arrived.
+function takeFromChunks(chunks, count) {
+  const out = Buffer.alloc(count);
+  let filled = 0;
+  for (const chunk of chunks) {
+    const used = Math.min(chunk.length, count - filled);
+    chunk.copy(out, filled, 0, used);
+    filled += used;
+    if (filled === count) return out;
+  }
+  return null;
+}
+
 function createMpvEngine({ helperPath, width, height, onFrame, onEvent, onLog }) {
-  const frameBytes = width * height * 4;
   const child = spawn(helperPath, [String(width), String(height)], { stdio: ['pipe', 'pipe', 'pipe'] });
+  // Each frame is a size header (width, height as uint32 LE) and then the RGBA pixels.
   let chunks = [];
-  let buffered = 0;
+  let queued = 0;
   let stderrBuffer = '';
   let stopped = false;
 
   child.stdout.on('data', (chunk) => {
     chunks.push(chunk);
-    buffered += chunk.length;
-    if (buffered < frameBytes) return;
-    const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, buffered);
-    let offset = 0;
-    while (all.length - offset >= frameBytes) {
-      onFrame(new Uint8Array(all.subarray(offset, offset + frameBytes)));
-      offset += frameBytes;
+    queued += chunk.length;
+    for (;;) {
+      if (queued < HEADER_BYTES) return;
+      const header = takeFromChunks(chunks, HEADER_BYTES);
+      const frameWidth = header.readUInt32LE(0);
+      const frameHeight = header.readUInt32LE(4);
+      if (frameWidth === 0 || frameHeight === 0 || frameWidth > MAX_FRAME_WIDTH || frameHeight > MAX_FRAME_HEIGHT) {
+        // Out of step with the helper: drop what is queued rather than guess.
+        chunks = [];
+        queued = 0;
+        return;
+      }
+      const total = HEADER_BYTES + frameWidth * frameHeight * 4;
+      if (queued < total) return;
+      const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, queued);
+      const pixels = new Uint8Array(all.subarray(HEADER_BYTES, total));
+      const rest = all.subarray(total);
+      chunks = rest.length ? [Buffer.from(rest)] : [];
+      queued = rest.length;
+      onFrame(frameWidth, frameHeight, pixels);
     }
-    const rest = all.subarray(offset);
-    chunks = rest.length ? [Buffer.from(rest)] : [];
-    buffered = rest.length;
   });
 
   child.stderr.on('data', (chunk) => {

@@ -14,7 +14,7 @@ const engine = createMpvEngine({
   helperPath,
   width: 320,
   height: 180,
-  onFrame: (frame) => {
+  onFrame: (_width, _height, frame) => {
     frames++;
     frameBytes = frame.byteLength;
   },

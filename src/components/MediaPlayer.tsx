@@ -138,6 +138,34 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     return () => mpvVideo.attachCanvas(null);
   }, []);
 
+  // The picture is rendered at the stage's size (capped at 1920x1080), so it stays sharp when the
+  // window or fullscreen changes. mpv letterboxes inside the frame, so the canvas never distorts it.
+  useEffect(() => {
+    const stage = frameCanvasRef.current?.parentElement;
+    if (!stage) return;
+    let timer: number | null = null;
+    let lastSize = '';
+    const send = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.min(1920, Math.max(320, Math.round((stage.clientWidth * dpr) / 2) * 2));
+      const height = Math.min(1080, Math.max(180, Math.round((stage.clientHeight * dpr) / 2) * 2));
+      const key = `${width}x${height}`;
+      if (key === lastSize) return;
+      lastSize = key;
+      sendMpv({ type: 'size', width, height });
+    };
+    const observer = new ResizeObserver(() => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(send, 120);
+    });
+    observer.observe(stage);
+    send();
+    return () => {
+      observer.disconnect();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
+
   // Equalizer, visualizer, picture effects and aspect run in mpv. The settings are sent on start and on change.
   useEffect(() => {
     audioEngine.sync();
@@ -910,8 +938,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
             currentTrack?.type === 'audio'
               ? audioSettings.visualizerMode === 'off'
                 ? 'hidden'
-                : 'absolute inset-0 w-full h-full object-cover opacity-40 pointer-events-none'
-              : 'max-h-full max-w-full'
+                : 'absolute inset-0 w-full h-full object-contain opacity-40 pointer-events-none'
+              : 'w-full h-full object-contain'
           }
           style={{ transform: videoTransformStyle }}
         />

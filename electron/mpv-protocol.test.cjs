@@ -13,6 +13,12 @@ describe('formatCommand', () => {
     expect(formatCommand({ type: 'quit' })).toBe('quit');
   });
 
+  test('formats a frame size and rejects sizes out of range', () => {
+    expect(formatCommand({ type: 'size', width: 1280, height: 720 })).toBe('size 1280 720');
+    expect(() => formatCommand({ type: 'size', width: 100, height: 720 })).toThrow();
+    expect(() => formatCommand({ type: 'size', width: 1280.5, height: 720 })).toThrow();
+  });
+
   test('rejects a path that would start a second command', () => {
     expect(() => formatCommand({ type: 'load', path: 'a.mp4\nquit' })).toThrow();
     expect(() => formatCommand({ type: 'load', path: '' })).toThrow();

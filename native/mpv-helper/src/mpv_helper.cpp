@@ -3,7 +3,7 @@
 // Runs libmpv in its own process, so mpv's ffmpeg never shares memory with Electron's.
 //   usage: mpv_helper <width> <height>   (frames are scaled and letterboxed to this size)
 //   stdin  (one command per line):
-//     load <path>                      play | pause
+//     load <path>                      play | pause                      size <width> <height>
 //     seek <seconds>                   rate <x>          volume <0-200>        mute <0|1>
 //     audio <g0..g9> <preamp> <bass 0|1> <pan>          equalizer, preamp, bass boost, balance
 //     visualizer <off|bars|wave|spectrum> <amber|cyber|emerald|ice>   (audio-only files)
@@ -12,7 +12,8 @@
 //     quit
 //   Filter graphs are built here from numbers and fixed names only. The renderer never sends
 //   filter text, because ffmpeg filters such as amovie can read arbitrary files.
-//   stdout: raw RGBA frames, width*height*4 bytes each, written when mpv has a new picture.
+//   stdout: frames, written when mpv has a new picture. Each frame is a header of two little-endian
+//           uint32 values (width, height) followed by width*height*4 bytes of RGBA.
 //   stderr: one line per event: "EVT {json}", and "LOG ..." for diagnostics.
 #include <mpv/client.h>
 #include <mpv/render.h>
@@ -125,6 +126,7 @@ struct Effects {
 struct Player {
     mpv_handle *mpv = nullptr;
     int width = 0, height = 0;
+    std::vector<unsigned char> pixels;
     Audio audio;
     Effects effects;
     std::string visualizer = "off";
@@ -255,6 +257,17 @@ bool RunCommand(Player &p, const std::string &line) {
         std::string mute;
         in >> mute;
         mpv_set_property_string(mpv, "mute", mute == "1" ? "yes" : "no");
+    } else if (verb == "size") {
+        int w = 0, h = 0;
+        in >> w >> h;
+        if (!in || w < 160 || w > 3840 || h < 90 || h > 2160) {
+            Log("bad size command");
+            return true;
+        }
+        p.width = w;
+        p.height = h;
+        p.pixels.assign(static_cast<size_t>(w) * h * 4, 0);
+        ApplyVisualizer(p);
     } else if (verb == "audio") {
         for (double &gain : p.audio.gains) in >> gain;
         in >> p.audio.preamp;
@@ -347,8 +360,7 @@ int main(int argc, char **argv) {
     std::thread(ReadCommands).detach();
     Event("{\"event\":\"ready\"}");
 
-    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
-    const size_t stride = static_cast<size_t>(width) * 4;
+    player.pixels.assign(static_cast<size_t>(width) * height * 4, 0);
     bool running = true;
     auto lastFrame = std::chrono::steady_clock::now();
     while (running) {
@@ -371,19 +383,24 @@ int main(int argc, char **argv) {
         const bool due = now - lastFrame >= std::chrono::milliseconds(33);
         if (due && (mpv_render_context_update(render) & MPV_RENDER_UPDATE_FRAME)) {
             lastFrame = now;
-            int size[2] = {width, height};
+            const int frameWidth = player.width;
+            const int frameHeight = player.height;
+            const size_t stride = static_cast<size_t>(frameWidth) * 4;
+            int size[2] = {frameWidth, frameHeight};
             char format[] = "rgb0";
             mpv_render_param params[] = {
                 {MPV_RENDER_PARAM_SW_SIZE, size},
                 {MPV_RENDER_PARAM_SW_FORMAT, format},
                 {MPV_RENDER_PARAM_SW_STRIDE, const_cast<size_t *>(&stride)},
-                {MPV_RENDER_PARAM_SW_POINTER, pixels.data()},
+                {MPV_RENDER_PARAM_SW_POINTER, player.pixels.data()},
                 {MPV_RENDER_PARAM_INVALID, nullptr},
             };
             if (mpv_render_context_render(render, params) == 0) {
                 // rgb0 leaves the fourth byte at 0; set it opaque so the page shows the picture.
-                for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
-                std::fwrite(pixels.data(), 1, pixels.size(), stdout);
+                for (size_t i = 3; i < player.pixels.size(); i += 4) player.pixels[i] = 255;
+                const uint32_t header[2] = {static_cast<uint32_t>(frameWidth), static_cast<uint32_t>(frameHeight)};
+                std::fwrite(header, sizeof(uint32_t), 2, stdout);
+                std::fwrite(player.pixels.data(), 1, player.pixels.size(), stdout);
                 std::fflush(stdout);
             }
         } else {

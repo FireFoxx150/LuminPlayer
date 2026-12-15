@@ -47,6 +47,13 @@ function formatCommand(command) {
     }
     case 'mute':
       return `mute ${command.muted ? 1 : 0}`;
+    case 'size': {
+      if (!Number.isInteger(command.width) || !Number.isInteger(command.height)
+        || command.width < 160 || command.width > 3840 || command.height < 90 || command.height > 2160) {
+        throw new Error('size out of range');
+      }
+      return `size ${command.width} ${command.height}`;
+    }
     case 'audio': {
       const { gains, preamp, bass, pan } = command;
       if (!Array.isArray(gains) || gains.length !== 10 || !gains.every((g) => finiteIn(g, -EQ_GAIN_MAX, EQ_GAIN_MAX))) {
