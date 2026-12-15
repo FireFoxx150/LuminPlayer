@@ -35,7 +35,9 @@ type MpvCommand =
       flip: boolean;
     }
   | { type: 'aspect'; ratio: number; fill: boolean }
-  | { type: 'size'; width: number; height: number };
+  | { type: 'size'; width: number; height: number }
+  | { type: 'step'; direction: 'forward' | 'back' }
+  | { type: 'zoom'; level: number };
 
 interface LuminDesktop {
   onMenuCommand(callback: (id: string) => void): () => void;

@@ -23,6 +23,11 @@ export type ActionId =
   | 'prev'
   | 'loop'
   | 'resetVideo'
+  | 'frameForward'
+  | 'frameBack'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'resetZoom'
   | 'stats'
   | 'shortcuts';
 
@@ -49,6 +54,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'faster', label: 'Faster playback (0.1x steps)', group: 'playback', defaults: [']'] },
   { id: 'resetSpeed', label: 'Reset speed to 1.0x', group: 'playback', defaults: ['0'] },
   { id: 'loop', label: 'Set A-B loop points', group: 'playback', defaults: ['a'] },
+  { id: 'frameForward', label: 'Next video frame (pauses)', group: 'playback', defaults: ['.'] },
+  { id: 'frameBack', label: 'Previous video frame (pauses)', group: 'playback', defaults: [','] },
   { id: 'volumeUp', label: 'Volume up 5%', group: 'display', defaults: ['ArrowUp'] },
   { id: 'volumeDown', label: 'Volume down 5%', group: 'display', defaults: ['ArrowDown'] },
   { id: 'mute', label: 'Mute / unmute', group: 'display', defaults: ['m'] },
@@ -60,6 +67,9 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'snapshotSeries', label: 'Screenshot series (5 frames, 1 s apart)', group: 'display', defaults: ['v'] },
   { id: 'bookmark', label: 'Add or remove bookmark at this time', group: 'playback', defaults: ['x'] },
   { id: 'resetVideo', label: 'Reset video colour and geometry', group: 'display', defaults: ['r'] },
+  { id: 'zoomIn', label: 'Zoom video in', group: 'display', defaults: ['+', '='] },
+  { id: 'zoomOut', label: 'Zoom video out', group: 'display', defaults: ['-'] },
+  { id: 'resetZoom', label: 'Reset zoom to 100%', group: 'display', defaults: ['Ctrl+0'] },
   { id: 'stats', label: 'Playback statistics', group: 'display', defaults: ['Alt+j'] },
   { id: 'shortcuts', label: 'Shortcuts guide', group: 'display', defaults: ['?'] },
 ];

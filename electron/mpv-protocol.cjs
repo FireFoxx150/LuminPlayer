@@ -86,6 +86,16 @@ function formatCommand(command) {
       if (typeof command.fill !== 'boolean') throw new Error('aspect fill must be a boolean');
       return `aspect ${command.ratio} ${command.fill ? 1 : 0}`;
     }
+    case 'step': {
+      if (command.direction !== 'forward' && command.direction !== 'back') {
+        throw new Error('step direction must be forward or back');
+      }
+      return `step ${command.direction}`;
+    }
+    case 'zoom': {
+      if (!finiteIn(command.level, -1, 3)) throw new Error('zoom level out of range');
+      return `zoom ${command.level}`;
+    }
     default:
       throw new Error(`unknown command type: ${command.type}`);
   }

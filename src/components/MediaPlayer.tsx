@@ -325,6 +325,33 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     showOsd(`Speed: ${newRate}x`, 'speed');
   }, [showOsd]);
 
+  // Zoom is kept as a log2 level (0 = 100%), in quarter steps from 50% to 800%.
+  const zoomRef = useRef(0);
+  const applyZoom = useCallback((level: number) => {
+    const next = Math.min(3, Math.max(-1, Math.round(level * 4) / 4));
+    zoomRef.current = next;
+    sendMpv({ type: 'zoom', level: next });
+    showOsd(`Zoom ${Math.round(Math.pow(2, next) * 100)}%`, 'info');
+  }, [showOsd]);
+
+  const stepFrame = useCallback((direction: 'forward' | 'back') => {
+    sendMpv({ type: 'step', direction });
+    showOsd(direction === 'forward' ? 'Next frame' : 'Previous frame', 'info');
+  }, [showOsd]);
+
+  // Ctrl+wheel zooms the picture instead of the page.
+  useEffect(() => {
+    const stage = frameCanvasRef.current?.parentElement;
+    if (!stage) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      applyZoom(zoomRef.current + (e.deltaY < 0 ? 0.25 : -0.25));
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, [applyZoom]);
+
   const setExactPlaybackRate = useCallback((rate: number) => {
     const video = videoRef.current;
     if (!video) return;
@@ -768,7 +795,23 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
           break;
         case 'resetVideo':
           onResetVideoEffects();
+          applyZoom(0);
           showOsd('Video effects reset', 'info');
+          break;
+        case 'frameForward':
+          stepFrame('forward');
+          break;
+        case 'frameBack':
+          stepFrame('back');
+          break;
+        case 'zoomIn':
+          applyZoom(zoomRef.current + 0.25);
+          break;
+        case 'zoomOut':
+          applyZoom(zoomRef.current - 0.25);
+          break;
+        case 'resetZoom':
+          applyZoom(0);
           break;
         case 'stats':
           setShowStats((visible) => !visible);
@@ -785,6 +828,8 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     keyBindings,
+    applyZoom,
+    stepFrame,
     togglePlay,
     seekRelative,
     volume,

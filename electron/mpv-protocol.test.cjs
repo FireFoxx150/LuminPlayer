@@ -19,6 +19,15 @@ describe('formatCommand', () => {
     expect(() => formatCommand({ type: 'size', width: 1280.5, height: 720 })).toThrow();
   });
 
+  test('formats frame steps and zoom, and rejects bad values', () => {
+    expect(formatCommand({ type: 'step', direction: 'forward' })).toBe('step forward');
+    expect(formatCommand({ type: 'step', direction: 'back' })).toBe('step back');
+    expect(() => formatCommand({ type: 'step', direction: 'sideways' })).toThrow();
+    expect(formatCommand({ type: 'zoom', level: 0.5 })).toBe('zoom 0.5');
+    expect(() => formatCommand({ type: 'zoom', level: 4 })).toThrow();
+    expect(() => formatCommand({ type: 'zoom', level: NaN })).toThrow();
+  });
+
   test('rejects a path that would start a second command', () => {
     expect(() => formatCommand({ type: 'load', path: 'a.mp4\nquit' })).toThrow();
     expect(() => formatCommand({ type: 'load', path: '' })).toThrow();

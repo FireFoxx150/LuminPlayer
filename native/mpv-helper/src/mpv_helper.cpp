@@ -257,6 +257,17 @@ bool RunCommand(Player &p, const std::string &line) {
         std::string mute;
         in >> mute;
         mpv_set_property_string(mpv, "mute", mute == "1" ? "yes" : "no");
+    } else if (verb == "step") {
+        // One video frame forward or back. mpv pauses playback when it steps.
+        std::string direction;
+        in >> direction;
+        const char *cmd[] = {direction == "back" ? "frame-back-step" : "frame-step", nullptr};
+        mpv_command_async(mpv, 0, cmd);
+    } else if (verb == "zoom") {
+        // Zoom is a log2 factor, so 0 is no zoom and 1 is double size.
+        std::string level;
+        in >> level;
+        mpv_set_property_string(mpv, "video-zoom", level.c_str());
     } else if (verb == "size") {
         int w = 0, h = 0;
         in >> w >> h;
