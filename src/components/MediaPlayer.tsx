@@ -8,6 +8,7 @@ import {
 } from '../types/media';
 import { audioEngine } from '../services/audioEngine';
 import { mpvVideo, sendMpv, type MpvTracks } from '../services/mpvVideo';
+import { pannedFocus } from '../services/zoomPan';
 import { mediaSessionManager } from '../services/mediaSession';
 import { formatTimestamp } from '../services/subtitleParser';
 import { KeyBindings, findAction, normalizeKey } from '../services/keybindings';
@@ -430,14 +431,13 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
       const dx = e.clientX - last.x;
       const dy = e.clientY - last.y;
       last = { x: e.clientX, y: e.clientY };
-      // Dragging right moves the picture right, so the visible part moves left across the source.
-      const f = Math.pow(2, zoomRef.current);
-      const span = 1 - 1 / f;
-      const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-      focusRef.current = {
-        x: clamp01(focusRef.current.x - dx / (stage.clientWidth * f) / span),
-        y: clamp01(focusRef.current.y - dy / (stage.clientHeight * f) / span),
-      };
+      focusRef.current = pannedFocus(
+        focusRef.current,
+        { dx, dy },
+        { width: stage.clientWidth, height: stage.clientHeight },
+        { width: mpvVideo.videoWidth, height: mpvVideo.videoHeight },
+        zoomRef.current,
+      );
       if (!frame) frame = requestAnimationFrame(sendFocus);
     };
     const onUp = () => {

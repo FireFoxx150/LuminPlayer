@@ -196,7 +196,7 @@ struct Effects {
 struct Player {
     mpv_handle *mpv = nullptr;
     int width = 0, height = 0;
-    // Zoom in crops the source around a focus point (0 to 1 on each axis); see CropChain.
+    // Zoom is a log2 factor. Focus (0 to 1 per axis) pans the zoomed picture through video-align.
     double zoomLevel = 0, focusX = 0.5, focusY = 0.5;
     std::vector<unsigned char> pixels;
     Audio audio;
@@ -246,25 +246,8 @@ std::string AudioChain(const Audio &a) {
     return LavfiChain(filters);
 }
 
-// Zoom in crops the source to 1/F of its size, starting at the focus point, so the picture can be
-// dragged but never past its edges. Zoom out (below 100%) uses mpv's own zoom instead.
-// The visible area is the window divided by the zoom, measured in source pixels, so the crop has the
-// window's shape and fills it with no letterboxing. Expressions are quoted so their commas survive.
-std::string CropChain(const Player &p) {
-    if (p.zoomLevel <= 0) return "";
-    const std::string w = std::to_string(p.width), h = std::to_string(p.height);
-    const std::string fit = "min(" + w + "/iw," + h + "/ih)";
-    const std::string zoom = Num(std::pow(2.0, p.zoomLevel));
-    const std::string cw = "min(iw," + w + "/(" + zoom + "*" + fit + "))";
-    const std::string ch = "min(ih," + h + "/(" + zoom + "*" + fit + "))";
-    const std::string x = "(iw-" + cw + ")*" + Num(p.focusX);
-    const std::string y = "(ih-" + ch + ")*" + Num(p.focusY);
-    return "crop=w='trunc(" + cw + "/2)*2':h='trunc(" + ch + "/2)*2':x='trunc(" + x + "/2)*2':y='trunc(" + y + "/2)*2'";
-}
-
-std::string VideoChain(const Effects &e, const std::string &crop) {
+std::string VideoChain(const Effects &e) {
     std::vector<std::string> filters;
-    if (!crop.empty()) filters.push_back(crop);
     // CSS-style brightness and contrast, then invert, as one per-channel lookup.
     if (e.brightness != 100 || e.contrast != 100 || e.invert > 0) {
         double b = e.brightness / 100.0, c = e.contrast / 100.0, k = e.invert / 100.0;
@@ -311,7 +294,7 @@ void ApplyVisualizer(const Player &p) {
 }
 
 void ApplyAudio(const Player &p) { SetProperty(p.mpv, "af", AudioChain(p.audio)); }
-void ApplyEffects(const Player &p) { SetProperty(p.mpv, "vf", VideoChain(p.effects, CropChain(p))); }
+void ApplyEffects(const Player &p) { SetProperty(p.mpv, "vf", VideoChain(p.effects)); }
 
 // Returns false when the helper should exit.
 bool RunCommand(Player &p, const std::string &line) {
@@ -367,8 +350,10 @@ bool RunCommand(Player &p, const std::string &line) {
         p.zoomLevel = level;
         p.focusX = std::clamp(fx, 0.0, 1.0);
         p.focusY = std::clamp(fy, 0.0, 1.0);
-        mpv_set_property_string(mpv, "video-zoom", Num(std::min(level, 0.0)).c_str());
-        ApplyEffects(p);
+        // Only properties change here, so dragging never rebuilds the filter chain.
+        SetProperty(mpv, "video-zoom", Num(level));
+        SetProperty(mpv, "video-align-x", Num(2 * p.focusX - 1));
+        SetProperty(mpv, "video-align-y", Num(2 * p.focusY - 1));
     } else if (verb == "size") {
         int w = 0, h = 0;
         in >> w >> h;
