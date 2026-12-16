@@ -3,6 +3,7 @@ import { MediaItem } from '../types/media';
 import { ListMusic, Plus, Globe, Shuffle, Repeat, Trash2, Search, Play, ArrowUp, ArrowDown, Film, Music, Radio, Download } from 'lucide-react';
 import { SAMPLE_MEDIA_LIBRARY } from '../data/sampleMedia';
 import { createLocalFileUrl } from '../services/localFiles';
+import { recentKey, type RecentFile } from '../services/recentFiles';
 
 interface PlaylistDrawerProps {
   isOpen: boolean;
@@ -11,6 +12,8 @@ interface PlaylistDrawerProps {
   currentTrackId: string;
   onSelectTrack: (track: MediaItem) => void;
   onAddTracks: (tracks: MediaItem[]) => void;
+  recent: RecentFile[];
+  onOpenRecent: (entry: RecentFile) => void;
   onRemoveTrack: (id: string) => void;
   onReorder: (newList: MediaItem[]) => void;
   onClear: () => void;
@@ -27,6 +30,8 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
   currentTrackId,
   onSelectTrack,
   onAddTracks,
+  recent,
+  onOpenRecent,
   onRemoveTrack,
   onReorder,
   onClear,
@@ -228,6 +233,30 @@ export const PlaylistDrawer: React.FC<PlaylistDrawerProps> = ({
 
         {/* Queue Items List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+          {recent.length > 0 && !searchQuery && (
+            <div className="pb-3 space-y-1.5">
+              <p className="text-xs font-semibold text-slate-400 px-1">Recent</p>
+              {recent.map((entry) => (
+                <div
+                  key={recentKey(entry)}
+                  className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-800/60 bg-slate-900/30 text-slate-300"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs truncate">{entry.title}</p>
+                    {entry.isLocal && <p className="text-[11px] text-slate-500">Local file: reopen with the file picker</p>}
+                  </div>
+                  {!entry.isLocal && (
+                    <button
+                      onClick={() => onOpenRecent(entry)}
+                      className="text-xs text-orange-400 hover:text-orange-300 px-2 py-1 rounded hover:bg-orange-500/10 transition-colors shrink-0"
+                    >
+                      Open
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {filteredPlaylist.length === 0 ? (
             <div className="py-12 text-center space-y-3">
               <p className="text-xs text-slate-400">No media items in queue.</p>

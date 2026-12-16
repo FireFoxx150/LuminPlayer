@@ -78,6 +78,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'Open Media File…', accelerator: 'CmdOrCtrl+O', ...COMMAND('open') },
+        { label: 'Recent Files', ...COMMAND('recent') },
         { type: 'separator' },
         { role: 'quit' },
       ],

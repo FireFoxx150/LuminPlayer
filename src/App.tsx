@@ -34,6 +34,7 @@ import { MediaInfoModal } from './components/MediaInfoModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { parseSubtitleFile } from './services/subtitleParser';
 import { createLocalFileUrl, forgetLocalFile } from './services/localFiles';
+import { addRecent, loadRecent, saveRecent, type RecentFile } from './services/recentFiles';
 import {
   Sliders,
   Subtitles,
@@ -96,6 +97,7 @@ export default function App() {
   });
 
   const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [recent, setRecent] = useState<RecentFile[]>(loadRecent);
   const [isShuffled, setIsShuffled] = useState(false);
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>('off');
 
@@ -140,6 +142,23 @@ export default function App() {
     }
   }, [playlist]);
 
+  // Record each track as it becomes current, so the Recent list can offer it again.
+  useEffect(() => {
+    if (!currentTrack) return;
+    const isStream = /^https?:\/\//.test(currentTrack.src);
+    const entry: RecentFile = {
+      title: currentTrack.title,
+      src: isStream ? currentTrack.src : '',
+      isLocal: !isStream,
+      playedAt: Date.now(),
+    };
+    setRecent((prev) => addRecent(prev, entry));
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
+    saveRecent(recent);
+  }, [recent]);
+
   // Next / Previous navigation
   const handleNextTrack = () => {
     const next = getNextIndex(currentIndex, playlist.length, {
@@ -164,6 +183,22 @@ export default function App() {
     if (idx !== -1) {
       setCurrentIndex(idx);
     }
+  };
+
+  const handleOpenRecent = (entry: RecentFile) => {
+    const item: MediaItem = {
+      id: `recent-${Date.now()}`,
+      title: entry.title,
+      artist: 'Network Broadcaster',
+      album: 'Recent',
+      type: 'video',
+      format: 'STREAM',
+      src: entry.src,
+      isStream: true,
+      subtitleTracks: [],
+    };
+    setPlaylist((prev) => [...prev, item]);
+    setCurrentIndex(playlist.length);
   };
 
   const handleAddTracks = (newTracks: MediaItem[]) => {
@@ -211,6 +246,7 @@ export default function App() {
           handleNextTrack();
           break;
         case 'playlist':
+        case 'recent':
           setIsPlaylistOpen(true);
           break;
         case 'equalizer':
@@ -535,6 +571,8 @@ export default function App() {
         currentTrackId={currentTrack?.id || ''}
         onSelectTrack={handleSelectTrack}
         onAddTracks={handleAddTracks}
+        recent={recent}
+        onOpenRecent={handleOpenRecent}
         onRemoveTrack={handleRemoveTrack}
         onReorder={(newList) => setPlaylist(newList)}
         onClear={handleClearPlaylist}
