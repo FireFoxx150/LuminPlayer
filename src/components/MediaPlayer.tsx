@@ -18,6 +18,7 @@ import {
   saveResumePosition,
 } from '../services/resumePositions';
 import { loadTrackChoice, saveTrackChoice, trackChoiceKey } from '../services/trackChoices';
+import { nextChapterTime, previousChapterTime, type Chapter } from '../services/chapters';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import {
   Play,
@@ -132,6 +133,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
   const [statsSnapshot, setStatsSnapshot] = useState<StatsSnapshot | null>(null);
   const lastResumeSaveRef = useRef(0);
   const [tracks, setTracks] = useState<MpvTracks>(mpvVideo.tracks);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
   // The file whose saved track choices were already applied, so they don't fight the user's later picks.
   const appliedTracksRef = useRef<string | null>(null);
 
@@ -165,6 +167,12 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     };
     mpvVideo.addEventListener('trackschange', onTracks);
     return () => mpvVideo.removeEventListener('trackschange', onTracks);
+  }, []);
+
+  useEffect(() => {
+    const onChapters = () => setChapters(mpvVideo.chapters);
+    mpvVideo.addEventListener('chapterschange', onChapters);
+    return () => mpvVideo.removeEventListener('chapterschange', onChapters);
   }, []);
 
   // Picks an embedded audio or subtitle track now and remembers the pick for this file.
@@ -841,6 +849,16 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
         case 'jumpForward':
           seekRelative(10);
           break;
+        case 'chapterPrev': {
+          const time = previousChapterTime(mpvVideo.chapters, mpvVideo.currentTime);
+          if (time !== null) seekTo(time);
+          break;
+        }
+        case 'chapterNext': {
+          const time = nextChapterTime(mpvVideo.chapters, mpvVideo.currentTime);
+          if (time !== null) seekTo(time);
+          break;
+        }
         case 'volumeUp':
           handleVolumeChange(volume + 0.05);
           break;
@@ -929,6 +947,7 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
     stepFrame,
     togglePlay,
     seekRelative,
+    seekTo,
     volume,
     handleVolumeChange,
     toggleMute,
@@ -1254,6 +1273,18 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
               />
             ))}
 
+          {/* Chapter markers */}
+          {duration > 0 &&
+            chapters.map((c, i) =>
+              c.time > 0 ? (
+                <div
+                  key={`chapter-${i}`}
+                  className="absolute top-1/2 -translate-y-1/2 w-px h-3 bg-white/70 pointer-events-none z-10"
+                  style={{ left: `${(c.time / duration) * 100}%` }}
+                />
+              ) : null,
+            )}
+
           {/* Frame preview above the hover time */}
           {scrubHoverTime !== null && canPreviewFrames && (
             <canvas
@@ -1416,6 +1447,30 @@ export const MediaPlayer: React.FC<MediaPlayerProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Chapters from the file (PageUp and PageDown step through them) */}
+            {chapters.length > 0 && (
+              <div className="relative group">
+                <button
+                  className="px-2 py-1 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700/60 transition-colors"
+                  title="Chapters (PageUp / PageDown)"
+                >
+                  Chapters
+                </button>
+                <div className="absolute bottom-full right-0 mb-2 hidden group-hover:flex flex-col bg-[#121622] border border-slate-800 rounded-xl p-1 shadow-2xl z-40 min-w-48 max-h-72 overflow-y-auto">
+                  {chapters.map((c, i) => (
+                    <button
+                      key={i}
+                      onClick={() => seekTo(c.time)}
+                      className="px-3 py-1.5 text-xs text-left rounded-md text-slate-300 hover:bg-slate-800 truncate"
+                    >
+                      <span className="font-mono text-slate-500 mr-2">{formatTimestamp(c.time)}</span>
+                      {c.title || `Chapter ${i + 1}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Audio and subtitle tracks from the file itself (shown only when there is a choice) */}
             {(() => {

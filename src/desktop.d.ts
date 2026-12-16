@@ -12,7 +12,8 @@ type MpvEvent =
   | { event: 'end-file'; reason: 'eof' | 'stop' | 'quit' | 'error' | 'redirect' | 'unknown' }
   | { event: 'time-pos' | 'duration' | 'volume' | 'speed' | 'width' | 'height'; value: number }
   | { event: 'pause' | 'mute'; value: boolean }
-  | { event: 'tracks'; aid: string; sid: string; list: MpvTrack[] };
+  | { event: 'tracks'; aid: string; sid: string; list: MpvTrack[] }
+  | { event: 'chapters'; list: { time: number; title: string }[] };
 
 // One embedded audio, subtitle or video track. id is the track number used by the track command.
 interface MpvTrack {

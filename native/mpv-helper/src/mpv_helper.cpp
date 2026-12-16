@@ -16,7 +16,8 @@
 //   stdout: frames, written when mpv has a new picture. Each frame is a header of two little-endian
 //           uint32 values (width, height) followed by width*height*4 bytes of RGBA.
 //   stderr: one line per event: "EVT {json}", and "LOG ..." for diagnostics. The track list is
-//           sent as a "tracks" event whenever it or the selected track changes.
+//           sent as a "tracks" event whenever it or the selected track changes. Chapters are sent
+//           as a "chapters" event when the file's chapter list changes.
 #include <mpv/client.h>
 #include <mpv/render.h>
 
@@ -30,6 +31,7 @@
 #include <cstring>
 #include <deque>
 #include <iostream>
+#include <iomanip>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -73,6 +75,7 @@ void Observe(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "track-list/count", MPV_FORMAT_INT64);
     mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_STRING);
     mpv_observe_property(mpv, 0, "sid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv, 0, "chapter-list/count", MPV_FORMAT_INT64);
 }
 
 // Current value of an mpv property as text, or "" when it is not set.
@@ -112,6 +115,21 @@ void EmitTracks(mpv_handle *mpv) {
     Event(out.str());
 }
 
+// The file's chapters, as a "chapters" event with start times in seconds.
+void EmitChapters(mpv_handle *mpv) {
+    const int count = std::atoi(Prop(mpv, "chapter-list/count").c_str());
+    std::ostringstream out;
+    out << "{\"event\":\"chapters\",\"list\":[";
+    for (int i = 0; i < count; i++) {
+        const std::string base = "chapter-list/" + std::to_string(i) + "/";
+        if (i) out << ",";
+        out << "{\"time\":" << std::fixed << std::setprecision(4) << std::atof(Prop(mpv, base + "time").c_str())
+            << ",\"title\":" << Quote(Prop(mpv, base + "title")) << "}";
+    }
+    out << "]}";
+    Event(out.str());
+}
+
 void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
     for (;;) {
         mpv_event *ev = mpv_wait_event(mpv, 0);
@@ -138,6 +156,10 @@ void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
             const std::string name = p->name;
             if (name == "track-list/count" || name == "aid" || name == "sid") {
                 EmitTracks(mpv);
+                continue;
+            }
+            if (name == "chapter-list/count") {
+                EmitChapters(mpv);
                 continue;
             }
             if (!p->data) continue;

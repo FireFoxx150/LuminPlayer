@@ -2,6 +2,7 @@
 // It implements the parts of the element API the player uses, sends each call to mpv, and turns
 // mpv's events back into the DOM events the player already listens for.
 import { localFilePath } from './localFiles';
+import type { Chapter } from './chapters';
 
 type Listener = (event: Event) => void;
 
@@ -32,6 +33,7 @@ class MpvVideo {
   private lastTimeUpdate = 0;
   /** Embedded tracks and the selected audio and subtitle ids ('no' or 'auto' when none). */
   tracks: MpvTracks = { list: [], aid: 'auto', sid: 'auto' };
+  chapters: Chapter[] = [];
 
   get src(): string {
     return this.source;
@@ -192,6 +194,11 @@ class MpvVideo {
       case 'tracks':
         this.tracks = { list: event.list, aid: event.aid, sid: event.sid };
         this.dispatch('trackschange');
+        break;
+      case 'chapters':
+        // mpv can report a chapter a hair before the start of the file.
+        this.chapters = event.list.map((c) => ({ time: Math.max(0, c.time), title: c.title }));
+        this.dispatch('chapterschange');
         break;
       default:
         break;

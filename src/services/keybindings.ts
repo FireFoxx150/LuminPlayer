@@ -25,6 +25,8 @@ export type ActionId =
   | 'resetVideo'
   | 'frameForward'
   | 'frameBack'
+  | 'chapterPrev'
+  | 'chapterNext'
   | 'zoomIn'
   | 'zoomOut'
   | 'resetZoom'
@@ -56,6 +58,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'loop', label: 'Set A-B loop points', group: 'playback', defaults: ['a'] },
   { id: 'frameForward', label: 'Next video frame (pauses)', group: 'playback', defaults: ['.'] },
   { id: 'frameBack', label: 'Previous video frame (pauses)', group: 'playback', defaults: [','] },
+  { id: 'chapterPrev', label: 'Previous chapter', group: 'playback', defaults: ['PageUp'] },
+  { id: 'chapterNext', label: 'Next chapter', group: 'playback', defaults: ['PageDown'] },
   { id: 'volumeUp', label: 'Volume up 5%', group: 'display', defaults: ['ArrowUp'] },
   { id: 'volumeDown', label: 'Volume down 5%', group: 'display', defaults: ['ArrowDown'] },
   { id: 'mute', label: 'Mute / unmute', group: 'display', defaults: ['m'] },
