@@ -67,6 +67,8 @@ void Observe(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
+    // keep-open holds a finished file, so end-file never fires; eof-reached is the signal for the end.
+    mpv_observe_property(mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "volume", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "mute", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "speed", MPV_FORMAT_DOUBLE);
@@ -160,6 +162,10 @@ void HandleEvents(mpv_handle *mpv, void (*on_file_loaded)(mpv_handle *)) {
             }
             if (name == "chapter-list/count") {
                 EmitChapters(mpv);
+                continue;
+            }
+            if (name == "eof-reached") {
+                if (p->data && *static_cast<int *>(p->data)) Event("{\"event\":\"end-file\",\"reason\":\"eof\"}");
                 continue;
             }
             if (!p->data) continue;

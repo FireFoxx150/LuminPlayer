@@ -61,6 +61,8 @@ class MpvVideo {
   }
 
   play(): Promise<void> {
+    // mpv keeps a finished file open and ignores play until it is sought back, so start it over.
+    if (this.duration > 0 && this.position >= this.duration - 0.05) this.currentTime = 0;
     this.send({ type: 'play' });
     return Promise.resolve();
   }
